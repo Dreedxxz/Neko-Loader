@@ -25,7 +25,42 @@ final class NekoLoaderUITests: XCTestCase {
         continueAfterFailure = true
         app = XCUIApplication()
         app.launchEnvironment["NEKO_UI_TEST_SEED"] = "1"
-        app.launch()
+        launchWithRetry()
+    }
+
+    /// Run 50789693611: the app "crashed" at launch with
+    /// "Failed to get background assertion for target app with
+    /// pid 0" while simctl recordVideo was running — the same
+    /// build/test launched and tapped through fine in run
+    /// 50785642535 without recording. That assertion is a known
+    /// XCUITest/simulator launch flake (the app process never
+    /// gets a pid), not an app-code crash: no crash report, and
+    /// failure lands at t=0.19s before any seed timer fires.
+    /// Retry the launch up to 3 times; the non-strict expected
+    /// failure absorbs the flake's recorded failure, and the
+    /// state assertion after the loop still fails the test for
+    /// real if the app never reaches the foreground.
+    private func launchWithRetry() {
+        for attempt in 1...3 {
+            let options = XCTExpectedFailure.Options()
+            options.isStrict = false
+            XCTExpectFailure(
+                "Simulator launch assertion flake (attempt \(attempt))",
+                options: options
+            ) {
+                app.launch()
+            }
+            if app.wait(for: .runningForeground, timeout: 20) {
+                print("App launched on attempt \(attempt)")
+                return
+            }
+            print("Launch attempt \(attempt) did not reach foreground "
+                  + "(state \(app.state.rawValue)); retrying")
+            app.terminate()
+            Thread.sleep(forTimeInterval: 3)
+        }
+        XCTAssertEqual(app.state, .runningForeground,
+                       "App never reached foreground after 3 launches")
     }
 
     // MARK: - Helpers
