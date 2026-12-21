@@ -6,6 +6,7 @@ Preview-matched background, dot-matrix typography, and smoother page switching.
 
 - **Background matched to the design preview**: deeper iridescent glass with cyan, violet, and pink glow sampled from the approved preview, with more translucent cards and stronger contrast.
 - **Nothing-style dot font**: headings, sidebar, buttons, and card names now use a dot-matrix display font. The original NDot typeface has no open license, so Neko Loader embeds **Doto Bold** instead, licensed under the SIL Open Font License 1.1 (see `patches/DOTO-OFL.txt`). Body text stays in the system font for readability.
+- **Profile button**: the Local User footer in the sidebar now opens a profile screen with plan, signing, refresh expiry, and storage, plus shortcuts to Guardian and Settings.
 - **Smoother switching**: screens pre-mount after launch, source icons are cached after first load, and page switches no longer refetch or rebuild.
 
 ## Kept from v1.4

@@ -726,6 +726,7 @@ struct NekoShellView<Content: View>: View {
     @ViewBuilder let content: (LCTabIdentifier) -> Content
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var visited: Set<LCTabIdentifier> = [.apps]
+    @State private var showProfile = false
     @ObservedObject private var refresh = NekoRefreshModel.shared
 
     private var tabs: [(LCTabIdentifier, String, String)] {
@@ -839,16 +840,30 @@ struct NekoShellView<Content: View>: View {
                 .overlay(Capsule().stroke(NekoTheme.cardStroke, lineWidth: 1))
             }.buttonStyle(.plain)
             NekoStorageFooter()
-            HStack(spacing: 10) {
-                NekoLogo(size: 38)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Local User").font(.subheadline.weight(.semibold)).foregroundStyle(NekoTheme.ink)
-                    Text("Free Plan").font(.caption).foregroundStyle(NekoTheme.ink.opacity(0.6))
+            Button { showProfile = true } label: {
+                HStack(spacing: 10) {
+                    NekoLogo(size: 38)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Local User").font(.subheadline.weight(.semibold)).foregroundStyle(NekoTheme.ink)
+                        Text("Free Plan").font(.caption).foregroundStyle(NekoTheme.ink.opacity(0.6))
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").foregroundStyle(NekoTheme.ink.opacity(0.45))
                 }
-                Spacer()
-                Image(systemName: "chevron.right").foregroundStyle(NekoTheme.ink.opacity(0.45))
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(Color.white.opacity(0.35)))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .stroke(NekoTheme.cardStroke, lineWidth: 1))
+                .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
-            .padding(.top, 6)
+            .buttonStyle(NekoPressButtonStyle())
+            .padding(.top, 2)
+            .sheet(isPresented: $showProfile) {
+                NekoProfileView(
+                    onGuardian: { showProfile = false; selectedTab = .guardian },
+                    onSettings: { showProfile = false; selectedTab = .settings })
+            }
         }
         .padding(18)
         .background(Color.white.opacity(0.30))
@@ -879,6 +894,88 @@ struct NekoShellView<Content: View>: View {
         .overlay(alignment: .top) {
             Rectangle().fill(Color.white.opacity(0.55)).frame(height: 1)
         }
+    }
+}
+
+
+// MARK: - Profile (Local User footer is a real button)
+
+struct NekoPressButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
+            .opacity(configuration.isPressed ? 0.75 : 1.0)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+struct NekoProfileView: View {
+    let onGuardian: () -> Void
+    let onSettings: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var refresh = NekoRefreshModel.shared
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Profile").font(NekoTheme.dot(32)).foregroundStyle(NekoTheme.ink)
+                        Text("Local account on this iPad").font(.subheadline)
+                            .foregroundStyle(NekoTheme.ink.opacity(0.65))
+                    }
+                    Spacer()
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.title2).foregroundStyle(NekoTheme.ink.opacity(0.5))
+                    }.buttonStyle(NekoPressButtonStyle())
+                }
+                VStack(spacing: 12) {
+                    NekoLogo(size: 92)
+                    Text("Local User").font(NekoTheme.dot(26)).foregroundStyle(NekoTheme.ink)
+                    Text("Free Plan • Free Apple ID signing").font(.subheadline)
+                        .foregroundStyle(NekoTheme.ink.opacity(0.65))
+                }
+                .frame(maxWidth: .infinity).padding(22).nekoGlassCard()
+
+                profileRow(icon: "person.crop.circle.fill", title: "Account",
+                           detail: "Local profile; no Neko Loader account or password is stored here")
+                profileRow(icon: "signature", title: "Signing",
+                           detail: "Signed with your Apple ID in the installer; credentials are never shown in this app")
+                profileRow(icon: "clock.arrow.circlepath", title: "Refresh expiry",
+                           detail: refresh.lastResult ?? "Expires 7 days after the last refresh")
+                NekoStorageFooter()
+
+                Button { onGuardian() } label: {
+                    Label("Auto-Refresh Guardian", systemImage: "shield.lefthalf.filled")
+                        .font(NekoTheme.dot(19)).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity).padding(.vertical, 16)
+                        .background(Capsule().fill(NekoTheme.gradient))
+                }.buttonStyle(NekoPressButtonStyle())
+                Button { onSettings() } label: {
+                    Label("Settings", systemImage: "gearshape.fill")
+                        .font(NekoTheme.dot(19)).foregroundStyle(NekoTheme.ink)
+                        .frame(maxWidth: .infinity).padding(.vertical, 16)
+                        .background(Capsule().fill(Color.white.opacity(0.55)))
+                        .overlay(Capsule().stroke(NekoTheme.cardStroke, lineWidth: 1))
+                }.buttonStyle(NekoPressButtonStyle())
+            }
+            .padding(22)
+        }
+        .background(NekoGlassBackground())
+    }
+    private func profileRow(icon: String, title: String, detail: String) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon).font(.title2).foregroundStyle(NekoTheme.violet)
+                .frame(width: 44, height: 44)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.white.opacity(0.5)))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.body.weight(.semibold)).foregroundStyle(NekoTheme.ink)
+                Text(detail).font(.footnote).foregroundStyle(NekoTheme.ink.opacity(0.65))
+            }
+            Spacer()
+        }
+        .padding(16).nekoGlassCard(cornerRadius: 20)
     }
 }
 
