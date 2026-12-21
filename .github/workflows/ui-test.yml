@@ -1,0 +1,208 @@
+name: Neko Loader UI Smoke Test
+
+# Automated UI smoke test: builds the real patched app for the iOS
+# Simulator on a macOS runner, seeds one fake guest app + one test
+# source (CI only), then XCUITest taps through My Apps menus,
+# Sources/Website to JSON, per-source pages, Guardian, Settings and
+# the Local User profile. Separate from the release workflow: a red
+# run here never blocks or changes a release. See UI_TESTING.md.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'patches/**'
+      - 'tests/NekoLoaderUITests/**'
+      - 'tests/add_uitest_target.py'
+      - '.github/workflows/ui-test.yml'
+      - 'VERSION'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ui-test-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UPSTREAM_REPO: https://github.com/LiveContainer/LiveContainer.git
+  UPSTREAM_COMMIT: 8db91242de6e8aba139bbb97dcd897dc7ea6294b
+
+jobs:
+  ui-test:
+    name: Simulator UI smoke test
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - name: Checkout Neko-Loader
+        uses: actions/checkout@v6
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '27.2'
+
+      - name: Clone pinned LiveContainer upstream
+        run: |
+          git clone --recurse-submodules "$UPSTREAM_REPO" src
+          cd src
+          git checkout "$UPSTREAM_COMMIT"
+          git submodule update --init --recursive
+          echo "Upstream commit: $(git rev-parse HEAD)"
+
+      - name: Apply Neko Loader patches and icon
+        run: |
+          python3 patches/apply_neko.py src
+          base64 -D -i assets-b64/icon.png.b64 > /tmp/neko-icon.png
+          for name in "AppIcon1024.png" "AppIconDark1024.png" "AppIconDark1024 1.png"; do
+            cp /tmp/neko-icon.png "src/Resources/Assets.xcassets/AppIcon.appiconset/$name"
+          done
+
+      - name: Add UI test target and seed hook (CI only)
+        run: python3 tests/add_uitest_target.py src
+
+      - name: Pick and boot an iPad simulator
+        run: |
+          xcrun simctl list devices available --json > /tmp/devices.json
+          python3 - <<'PY' > /tmp/sim.env
+          import json
+          data = json.load(open('/tmp/devices.json'))
+          candidates = []
+          for runtime, devices in data.get('devices', {}).items():
+              if 'iOS' not in runtime:
+                  continue
+              for d in devices:
+                  if d.get('isAvailable'):
+                      # Prefer iPad (sidebar layout), newest runtime.
+                      score = (1 if 'iPad' in d['name'] else 0, runtime)
+                      candidates.append((score, d['udid'], d['name'], runtime))
+          if not candidates:
+              raise SystemExit('No available iOS simulator')
+          candidates.sort(reverse=True)
+          _, udid, name, runtime = candidates[0]
+          print(f'SIM_UDID={udid}')
+          print(f'SIM_NAME={name}')
+          print(f'SIM_RUNTIME={runtime}')
+          PY
+          cat /tmp/sim.env >> "$GITHUB_ENV"
+          cat /tmp/sim.env
+          source /tmp/sim.env
+          xcrun simctl boot "$SIM_UDID" || true
+          xcrun simctl bootstatus "$SIM_UDID" -b
+
+      - name: Build for testing (simulator, signing disabled)
+        id: build
+        continue-on-error: true
+        run: |
+          set +e
+          xcodebuild build-for-testing \
+            -project src/LiveContainer.xcodeproj \
+            -scheme NekoUITests \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -derivedDataPath DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build.log
+          echo "${PIPESTATUS[0]}" > build_exit.txt
+          echo "build exit: $(cat build_exit.txt)"
+
+      - name: Run UI smoke tests
+        id: test
+        continue-on-error: true
+        run: |
+          set +e
+          XCTESTRUN=$(find DerivedData/Build/Products -name '*.xctestrun' | head -1)
+          echo "xctestrun: $XCTESTRUN"
+          if [ -z "$XCTESTRUN" ]; then
+            echo "No .xctestrun produced (build failed)" | tee test.log
+            echo 1 > test_exit.txt
+            exit 0
+          fi
+          xcodebuild test-without-building \
+            -xctestrun "$XCTESTRUN" \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -resultBundlePath TestResults.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee test.log
+          echo "${PIPESTATUS[0]}" > test_exit.txt
+          echo "test exit: $(cat test_exit.txt)"
+
+      - name: Collect screenshots
+        if: always()
+        continue-on-error: true
+        run: |
+          mkdir -p screenshots
+          xcrun xcresulttool export attachments \
+            --path TestResults.xcresult \
+            --output-path screenshots || true
+          xcrun simctl io "$SIM_UDID" screenshot screenshots/final-state.png || true
+          ls -la screenshots || true
+
+      - name: Upload test artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-test-results
+          path: |
+            screenshots
+            build.log
+            test.log
+            TestResults.xcresult
+          if-no-files-found: ignore
+
+      - name: Record result in repo
+        if: always()
+        run: |
+          mkdir -p tests/last-run
+          BUILD_EXIT=$(cat build_exit.txt 2>/dev/null || echo unknown)
+          TEST_EXIT=$(cat test_exit.txt 2>/dev/null || echo unknown)
+          if [ "$BUILD_EXIT" = "0" ] && [ "$TEST_EXIT" = "0" ]; then
+            RESULT="PASS"
+          else
+            RESULT="FAIL"
+          fi
+          {
+            echo "# UI smoke test — last run"
+            echo
+            echo "- Result: **$RESULT** (build exit $BUILD_EXIT, test exit $TEST_EXIT)"
+            echo "- Commit: $GITHUB_SHA"
+            echo "- Version: $(cat VERSION)"
+            echo "- Simulator: $SIM_NAME ($SIM_RUNTIME)"
+            echo "- Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "- Screenshots/logs: ui-test-results artifact on that run"
+            echo
+            if [ "$RESULT" = "FAIL" ]; then
+              echo "## Failure lines"
+              echo '```'
+              grep -E "error:|XCTAssert|Missing element|not hittable|did not|produced no" test.log build.log 2>/dev/null | head -40 || true
+              echo '```'
+              echo
+              echo "## Log tail"
+              echo '```'
+              tail -60 test.log 2>/dev/null || tail -60 build.log 2>/dev/null || true
+              echo '```'
+            else
+              echo "All smoke steps passed: My Apps menu, App Settings,"
+              echo "Copy Launch URL, long-press menu, Sources, Website to"
+              echo "JSON sheet, per-source page, Guardian, Settings,"
+              echo "Appearance, Local User profile."
+            fi
+          } > tests/last-run/RESULT.md
+          cat tests/last-run/RESULT.md
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add tests/last-run/RESULT.md
+          if [ -n "$(git status --porcelain tests/last-run/RESULT.md)" ]; then
+            git commit -m "Record UI smoke test result: $RESULT [skip ci]"
+            git push
+          fi
+
+      - name: Fail the job if build or tests failed
+        if: always()
+        run: |
+          BUILD_EXIT=$(cat build_exit.txt 2>/dev/null || echo 1)
+          TEST_EXIT=$(cat test_exit.txt 2>/dev/null || echo 1)
+          if [ "$BUILD_EXIT" != "0" ] || [ "$TEST_EXIT" != "0" ]; then
+            echo "UI smoke test FAILED (build $BUILD_EXIT, test $TEST_EXIT)"
+            exit 1
+          fi
+          echo "UI smoke test PASSED"
