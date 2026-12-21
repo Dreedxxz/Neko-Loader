@@ -1,0 +1,129 @@
+name: Build Neko Loader
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  UPSTREAM_REPO: https://github.com/LiveContainer/LiveContainer.git
+  UPSTREAM_COMMIT: 8db91242de6e8aba139bbb97dcd897dc7ea6294b
+  RELEASE_TAG: v1.0.0
+
+jobs:
+  build:
+    name: Build NekoLoader+SideStore.ipa
+    runs-on: xcode-27
+    steps:
+      - name: Checkout Neko-Loader
+        uses: actions/checkout@v6
+
+      - name: Materialize README images from base64
+        run: |
+          mkdir -p assets
+          for f in assets-b64/*.b64; do
+            out="assets/$(basename "$f" .b64)"
+            [ -f "$out" ] || base64 -d "$f" > "$out"
+          done
+          if [ -n "$(git status --porcelain assets)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add assets
+            git commit -m "Add Neko Loader banner and design previews [skip ci]"
+            git push
+          fi
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '27.2'
+
+      - name: Clone pinned LiveContainer upstream
+        run: |
+          git clone --recurse-submodules "$UPSTREAM_REPO" src
+          cd src
+          git checkout "$UPSTREAM_COMMIT"
+          git submodule update --init --recursive
+          echo "Upstream commit: $(git rev-parse HEAD)"
+
+      - name: Apply Neko Loader patches and icon
+        run: |
+          python3 patches/apply_neko.py src
+          base64 -d assets-b64/icon.png.b64 > /tmp/neko-icon.png
+          for name in "AppIcon1024.png" "AppIconDark1024.png" "AppIconDark1024 1.png"; do
+            cp /tmp/neko-icon.png "src/Resources/Assets.xcassets/AppIcon.appiconset/$name"
+          done
+          grep -A1 CFBundleDisplayName src/LiveContainer/Info.plist
+
+      - name: Archive
+        working-directory: src
+        env:
+          scheme: LiveContainer
+          archive_path: archive
+        run: |
+          xcodebuild archive -archivePath "$archive_path" -scheme "$scheme" -project LiveContainer.xcodeproj -sdk iphoneos -arch arm64 -configuration Release | xcpretty && exit ${PIPESTATUS[0]}
+
+      - name: Assemble combined IPA and record SideStore digest
+        working-directory: src
+        env:
+          scheme: LiveContainer
+          archive_path: archive
+        run: |
+          sh .github/build_github.sh
+          mv "LiveContainer+SideStore.ipa" ../NekoLoader+SideStore.ipa
+          cd ..
+          shasum -a 256 NekoLoader+SideStore.ipa | tee NekoLoader+SideStore.ipa.sha256
+          curl -fsSL -o /tmp/SideStore-nightly.ipa https://github.com/LiveContainer/SideStore/releases/download/nightly/SideStore.ipa
+          echo "Embedded SideStore nightly SHA-256:" | tee SIDESTORE_DIGEST.txt
+          shasum -a 256 /tmp/SideStore-nightly.ipa | tee -a SIDESTORE_DIGEST.txt
+          echo "LiveContainer upstream commit: $UPSTREAM_COMMIT" >> SIDESTORE_DIGEST.txt
+          tar --exclude=src/.git -czf NekoLoader-source.tar.gz src patches README.md LICENSE
+          ls -lh NekoLoader+SideStore.ipa NekoLoader-source.tar.gz
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: NekoLoader+SideStore.ipa
+          path: |
+            NekoLoader+SideStore.ipa
+            NekoLoader+SideStore.ipa.sha256
+            SIDESTORE_DIGEST.txt
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: Neko Loader v1.0.0
+          fail_on_unmatched_files: true
+          body: |
+            ![Neko Loader](https://raw.githubusercontent.com/Dreedxxz/Neko-Loader/main/assets/banner.png)
+
+            **Many apps. One loader.**
+
+            Neko Loader is an unofficial LiveContainer + SideStore fork by Dreedxxz, with the Liquid Glass Neko icon, direct-launch Home Screen shortcuts for guest apps, and Sources that can convert a public IPA website URL into a native catalog.
+
+            ## Download
+            - `NekoLoader+SideStore.ipa` — unsigned; sign it with your own Apple ID at install time (for example with iloader).
+            - `NekoLoader+SideStore.ipa.sha256` — checksum.
+            - `NekoLoader-source.tar.gz` — corresponding source (pinned LiveContainer upstream plus Neko Loader patches).
+
+            It keeps the upstream bundle ID, so it installs as an in-place upgrade over LiveContainer and preserves guest apps and data when signed with the same Apple ID/team. Do not delete your existing app first.
+
+            ## Honest limits
+            - Free Apple ID signing expires after 7 days; refresh resets the timer, it does not remove it.
+            - Refresh needs Wi-Fi and the separate LocalDevVPN app connected; it cannot be bundled under free signing.
+            - Guest apps are practically unlimited (storage-bound), but share the host sandbox; widgets, extensions and remote push generally do not work.
+            - Home Screen icons need one iOS Add/profile confirmation; silent pinning is not possible.
+            - Website Sources parse public catalogs only. Login, captcha, paywall or JavaScript-only sites cannot be converted automatically and fall back to the built-in browser; nothing is bypassed.
+
+            ## Credits
+            Based on LiveContainer and SideStore (AGPL-3.0). Unofficial fork, not endorsed by those projects. Design previews in the README are previews, not screenshots.
+          files: |
+            NekoLoader+SideStore.ipa
+            NekoLoader+SideStore.ipa.sha256
+            NekoLoader-source.tar.gz
+            SIDESTORE_DIGEST.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
