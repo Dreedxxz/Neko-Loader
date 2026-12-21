@@ -199,7 +199,7 @@ patch("LiveContainerSwiftUI/Utilities/Shared.swift",
 # Forced dark + accent; no blur nav/tab appearance (A13 performance)
 patch(tab,
       "        .downloadAlert(helper: downloadHelper)",
-      """        .preferredColorScheme(.dark)
+      """        .preferredColorScheme(.light)
         .tint(Color(red: 0.35, green: 0.85, blue: 1.0))
         .downloadAlert(helper: downloadHelper)""")
 
@@ -245,7 +245,7 @@ patch(tab,
             case .guardian:
                 NekoGuardianView()
             case .tweaks:
-                LCTweaksView()
+                NekoTweaksView()
             case .settings:
                 LCSettingsView()
             }
@@ -280,16 +280,16 @@ regex_patch(app_list,
                     if filteredApps.isEmpty {
                         VStack(spacing: 10) {
                             Image(systemName: "square.grid.2x2")
-                                .font(.system(size: 44)).foregroundStyle(.white.opacity(0.5))
+                                .font(.system(size: 44)).foregroundStyle(NekoTheme.ink.opacity(0.45))
                             Text(searchContext.query.isEmpty
                                  ? "No apps yet. Tap Install IPA to add one."
                                  : "No apps match your search.")
-                                .foregroundStyle(.white.opacity(0.7))
+                                .foregroundStyle(NekoTheme.ink.opacity(0.65))
                                 .multilineTextAlignment(.center)
                         }
                         .frame(maxWidth: .infinity).padding(.vertical, 60)
                     } else {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: 16)], spacing: 16) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 16)], spacing: 16) {
                             ForEach(filteredApps, id: \\.self) { app in
                                 NekoAppCard(app: app) {
                                     Task {
@@ -305,10 +305,10 @@ regex_patch(app_list,
                     }
                     if sharedModel.isHiddenAppUnlocked && !filteredHiddenApps.isEmpty {
                         HStack {
-                            Text("Hidden Apps").font(.title3.bold()).foregroundStyle(.white)
+                            Text("Hidden Apps").font(.title3.bold()).foregroundStyle(NekoTheme.ink)
                             Spacer()
                         }
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: 16)], spacing: 16) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 16)], spacing: 16) {
                             ForEach(filteredHiddenApps, id: \\.self) { app in
                                 NekoAppCard(app: app) {
                                     Task {
@@ -357,18 +357,18 @@ regex_patch(sources,
                     if viewModel.sources.isEmpty {
                         VStack(spacing: 12) {
                             Image(systemName: "link.badge.plus")
-                                .font(.system(size: 48)).foregroundStyle(.white.opacity(0.5))
+                                .font(.system(size: 48)).foregroundStyle(NekoTheme.ink.opacity(0.45))
                             Text("No sources yet. Tap Add Website and paste an IPA website or source URL; Neko Loader converts it into a native catalog.")
-                                .foregroundStyle(.white.opacity(0.7))
+                                .foregroundStyle(NekoTheme.ink.opacity(0.65))
                                 .multilineTextAlignment(.center)
                         }
                         .frame(maxWidth: .infinity).padding(.vertical, 50)
                     } else if nekoCatalogApps.isEmpty {
                         Text("No apps match your search.")
-                            .foregroundStyle(.white.opacity(0.7))
+                            .foregroundStyle(NekoTheme.ink.opacity(0.65))
                             .frame(maxWidth: .infinity).padding(.vertical, 50)
                     } else {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 16)], spacing: 16) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 16)], spacing: 16) {
                             ForEach(nekoCatalogApps, id: \\.app.id) { entry in
                                 NekoSourceCard(
                                     app: entry.app,
@@ -433,5 +433,41 @@ patch("LiveContainerSwiftUI/Views/LCTweaksView.swift",
       '        .navigationTitle(isRoot ? "lc.tabView.tweaks".loc : baseUrl.lastPathComponent)',
       """        .nekoGlassBackground()
         .navigationTitle(isRoot ? "Tweaks" : baseUrl.lastPathComponent)""")
+
+
+# --- v1.4: real Neko logo asset + in-app refresh intent ---
+import base64 as _b64
+import json as _json
+_logo_dir = root / "Resources/Assets.xcassets/NekoLogo.imageset"
+_logo_dir.mkdir(parents=True, exist_ok=True)
+(_logo_dir / "NekoLogo.png").write_bytes(
+    _b64.b64decode((repo / "assets-b64/icon.png.b64").read_text()))
+(_logo_dir / "Contents.json").write_text(_json.dumps({
+    "images": [{"filename": "NekoLogo.png", "idiom": "universal", "scale": "1x"}],
+    "info": {"author": "xcode", "version": 1}}, indent=2))
+print("added NekoLogo image asset")
+
+# Import the embedded SideStoreSupport framework so Refresh can run
+# in-app via RefreshAllAppsIntent instead of opening SideStore UI.
+patch(tab, "import SwiftUI", "import SwiftUI\nimport SideStoreSupport")
+
+# Link SideStoreSupport into the LiveContainerSwiftUI target
+# (it was embedded only). Add a Frameworks build file + phase entry.
+_pbx = root / "LiveContainer.xcodeproj/project.pbxproj"
+_pt = _pbx.read_text()
+_build_id = "4E454B4F4C4F414445523134"
+if _build_id not in _pt:
+    _pt = _pt.replace(
+        "173545AF2E2C7913001B3B4C /* SideStoreSupport.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 173545A82E2C7913001B3B4C /* SideStoreSupport.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };",
+        "173545AF2E2C7913001B3B4C /* SideStoreSupport.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 173545A82E2C7913001B3B4C /* SideStoreSupport.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };\n\t\t"
+        + _build_id + " /* SideStoreSupport.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 173545A82E2C7913001B3B4C /* SideStoreSupport.framework */; };",
+        1)
+    _pt = _pt.replace(
+        "\t\t\t\t174140D62D9C176F00F3F928 /* libarchive.tbd in Frameworks */,",
+        "\t\t\t\t174140D62D9C176F00F3F928 /* libarchive.tbd in Frameworks */,\n\t\t\t\t"
+        + _build_id + " /* SideStoreSupport.framework in Frameworks */,",
+        1)
+    _pbx.write_text(_pt)
+    print("linked SideStoreSupport into LiveContainerSwiftUI")
 
 print("Neko Loader patches applied.")

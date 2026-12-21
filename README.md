@@ -10,11 +10,11 @@
 <p align="center">
   <img alt="Platform" src="https://img.shields.io/badge/platform-iOS%20%7C%20iPadOS-blue">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-purple">
-  <img alt="Release" src="https://img.shields.io/badge/release-v1.3.0-green">
+  <img alt="Release" src="https://img.shields.io/badge/release-v1.4.0-green">
 </p>
 
-> **Status:** v1.3.0 — own-UI rewrite: Neko screens with glass sidebar, no upstream toolbar. The images below are
-> design previews, not screenshots, and the final interface may differ.
+> **Status:** v1.4.0 — preview-matched Liquid Glass UI with the real Neko logo, in-app refresh, and
+> lag fixes for the iPad 9th generation. The images below are design previews, not screenshots.
 
 ## What is Neko Loader?
 
@@ -48,12 +48,14 @@ LiveContainer, SideStore, or LocalDevVPN projects.
   automatically offers to add its real icon and name to the Home Screen;
   tapping it opens that app directly. iOS asks for one **Add**/profile
   confirmation per shortcut; silent pinning is not possible on iOS.
-- **Liquid Glass design** — dark navy gradient with cyan/violet/pink glow,
-  translucent glass cards, a branded My Apps header with refresh status, and
-  an Auto-Refresh Guardian screen (Settings > Auto-Refresh Guardian) with
-  status rows and Refresh Now. Blur is kept light for older iPads.
-- **Built-in refresh** — the integrated SideStore refreshes Neko Loader
-  before it expires, over Wi-Fi with LocalDevVPN connected (see below).
+- **Liquid Glass design** — light iridescent glass with cyan/violet/pink
+  glow matching the design preview: glass sidebar with the Neko Loader logo,
+  centered app and catalog cards, an Auto-Refresh Guardian screen, and
+  preview-style Settings rows. Static gradients only, no live blur, so it
+  stays smooth on older iPads.
+- **In-app refresh** — Refresh runs the built-in SideStore refresh intent
+  directly inside Neko Loader (iOS 17+) with progress and result in the
+  Guardian screen, over Wi-Fi with LocalDevVPN connected (see below).
 - **Storage and data management** — see what each guest app uses and manage
   its data containers.
 

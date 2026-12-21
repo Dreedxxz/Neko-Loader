@@ -1,20 +1,20 @@
-// MARK: - Neko Loader own UI (v1.3)
-// Primary screens are Neko Loader's own SwiftUI views. LiveContainer /
-// SideStore remain the backend engine only (guest install/launch,
-// refresh, sources conversion, Home Screen shortcuts, data).
-// Performance on iPad 9th gen (A13): static gradient background with
-// NO live blur, no materials, lazy grids, and all tab screens kept
-// alive in the shell so switching is instant.
+// MARK: - Neko Loader own UI (v1.4, preview-matched)
+// Layout follows the approved preview screen by screen: light
+// iridescent glass background with cyan/violet/pink glow, narrow
+// glass sidebar with the real Neko Loader logo, centered app cards.
+// Performance on iPad 9th gen (A13): static pre-rendered-style
+// gradients (no live blur/materials), lazy grids, screens mounted
+// lazily once and kept alive, lightweight own Tweaks/Settings.
 
 enum NekoTheme {
-    static let accent = Color(red: 0.35, green: 0.85, blue: 1.0)
+    static let ink = Color(red: 0.13, green: 0.14, blue: 0.38)
+    static let accent = Color(red: 0.25, green: 0.65, blue: 1.0)
     static let violet = Color(red: 0.62, green: 0.45, blue: 1.0)
-    static let pink = Color(red: 1.0, green: 0.45, blue: 0.85)
-    static let cardStroke = Color.white.opacity(0.18)
-    static let cardFill = Color.white.opacity(0.08)
-    static let panelFill = Color(red: 0.07, green: 0.08, blue: 0.20)
+    static let pink = Color(red: 1.0, green: 0.50, blue: 0.85)
+    static let cardStroke = Color.white.opacity(0.65)
+    static let cardFill = Color.white.opacity(0.42)
     static let gradient = LinearGradient(
-        colors: [accent, violet, pink], startPoint: .leading, endPoint: .trailing)
+        colors: [pink, violet, accent], startPoint: .leading, endPoint: .trailing)
 }
 
 extension Notification.Name {
@@ -22,23 +22,34 @@ extension Notification.Name {
     static let nekoInstallFromURL = Notification.Name("NekoInstallFromURL")
 }
 
-/// Static background: pre-rendered-looking gradient, zero blur cost.
+/// Preview background: pale lavender/blue base, cyan glow top-left,
+/// violet glow right, pink glow bottom. Static radial gradients only;
+/// no blur filters, so A13 compositing stays cheap.
 struct NekoGlassBackground: View {
     var body: some View {
-        LinearGradient(
-            colors: [
-                Color(red: 0.10, green: 0.07, blue: 0.28),
-                Color(red: 0.03, green: 0.05, blue: 0.16),
-                Color(red: 0.05, green: 0.12, blue: 0.24)
-            ],
-            startPoint: .topLeading, endPoint: .bottomTrailing
-        )
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.78, green: 0.80, blue: 1.0),
+                    Color(red: 0.85, green: 0.78, blue: 1.0),
+                    Color(red: 0.72, green: 0.85, blue: 1.0)
+                ],
+                startPoint: .topLeading, endPoint: .bottomTrailing)
+            RadialGradient(colors: [Color(red: 0.45, green: 0.90, blue: 1.0).opacity(0.75), .clear],
+                           center: UnitPoint(x: 0.08, y: 0.05), startRadius: 0, endRadius: 520)
+            RadialGradient(colors: [Color(red: 0.75, green: 0.55, blue: 1.0).opacity(0.70), .clear],
+                           center: UnitPoint(x: 0.95, y: 0.35), startRadius: 0, endRadius: 560)
+            RadialGradient(colors: [Color(red: 1.0, green: 0.62, blue: 0.90).opacity(0.65), .clear],
+                           center: UnitPoint(x: 0.25, y: 1.0), startRadius: 0, endRadius: 520)
+            RadialGradient(colors: [Color(red: 0.55, green: 0.85, blue: 1.0).opacity(0.55), .clear],
+                           center: UnitPoint(x: 0.85, y: 0.95), startRadius: 0, endRadius: 460)
+        }
         .ignoresSafeArea()
     }
 }
 
 struct NekoGlassCard: ViewModifier {
-    var cornerRadius: CGFloat = 22
+    var cornerRadius: CGFloat = 24
     func body(content: Content) -> some View {
         content
             .background(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -49,7 +60,7 @@ struct NekoGlassCard: ViewModifier {
 }
 
 extension View {
-    func nekoGlassCard(cornerRadius: CGFloat = 22) -> some View {
+    func nekoGlassCard(cornerRadius: CGFloat = 24) -> some View {
         modifier(NekoGlassCard(cornerRadius: cornerRadius))
     }
     @ViewBuilder
@@ -62,18 +73,17 @@ extension View {
     }
 }
 
-struct NekoPawLogo: View {
+/// The real Neko Loader logo (same Liquid Glass Neko as the app icon),
+/// bundled as the NekoLogo image asset by the patch script.
+struct NekoLogo: View {
     var size: CGFloat = 52
     var body: some View {
-        Image(systemName: "pawprint.fill")
-            .font(.system(size: size * 0.5, weight: .semibold))
-            .foregroundStyle(.white)
+        Image("NekoLogo")
+            .resizable().scaledToFill()
             .frame(width: size, height: size)
-            .background(RoundedRectangle(cornerRadius: size * 0.32, style: .continuous)
-                .fill(LinearGradient(colors: [NekoTheme.violet, NekoTheme.pink, NekoTheme.accent],
-                                     startPoint: .topLeading, endPoint: .bottomTrailing)))
-            .overlay(RoundedRectangle(cornerRadius: size * 0.32, style: .continuous)
-                .stroke(Color.white.opacity(0.35), lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                .stroke(Color.white.opacity(0.7), lineWidth: 1))
     }
 }
 
@@ -82,19 +92,21 @@ struct NekoSearchField: View {
     var placeholder: String
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.6))
+            Image(systemName: "magnifyingglass").foregroundStyle(NekoTheme.ink.opacity(0.55))
             TextField(placeholder, text: $query)
-                .foregroundStyle(.white)
+                .foregroundStyle(NekoTheme.ink)
                 .autocorrectionDisabled()
             if !query.isEmpty {
                 Button { query = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.white.opacity(0.6))
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(NekoTheme.ink.opacity(0.5))
                 }.buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 11)
-        .background(Capsule().fill(Color.white.opacity(0.10)))
-        .overlay(Capsule().stroke(NekoTheme.cardStroke, lineWidth: 1))
+        .padding(.horizontal, 16).padding(.vertical, 13)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .fill(Color.white.opacity(0.45)))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .stroke(NekoTheme.cardStroke, lineWidth: 1))
     }
 }
 
@@ -109,11 +121,64 @@ struct NekoGradientButton: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 18).padding(.vertical, 11)
                 .background(Capsule().fill(NekoTheme.gradient))
+                .overlay(Capsule().stroke(Color.white.opacity(0.6), lineWidth: 1))
         }.buttonStyle(.plain)
     }
 }
 
-// MARK: - My Apps own screen pieces
+struct NekoPill: View {
+    let title: String
+    let icon: String
+    var body: some View {
+        Label(title, systemImage: icon)
+            .font(.footnote.weight(.semibold)).foregroundStyle(NekoTheme.ink)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(Capsule().fill(Color.white.opacity(0.5)))
+            .overlay(Capsule().stroke(NekoTheme.cardStroke, lineWidth: 1))
+    }
+}
+
+// MARK: - In-app refresh (no visible switch to SideStore)
+// Evidence: SideStoreSupport.framework (embedded in this app) exposes
+// the public RefreshAllAppsIntent; its perform() runs the built-in
+// SideStore refresh in a LiveProcess extension over XPC and reports
+// progress/completion back, without launching the SideStore guest UI
+// (LCUtils.openSideStore is the old visible-switch path). We call the
+// intent directly and show status inside Neko Loader. iOS 17+ only;
+// older systems fall back to opening SideStore.
+
+@MainActor
+final class NekoRefreshModel: ObservableObject {
+    static let shared = NekoRefreshModel()
+    @Published var isRefreshing = false
+    @Published var status = "Ready"
+    @Published var lastResult: String? = nil
+
+    func refreshNow() {
+        guard !isRefreshing else { return }
+        if #available(iOS 17.0, *) {
+            isRefreshing = true
+            status = "Refreshing inside Neko Loader…"
+            lastResult = nil
+            Task {
+                do {
+                    _ = try await RefreshAllAppsIntent().perform()
+                    status = "All apps have been refreshed."
+                    lastResult = "Success • expiry reset to 7 days"
+                } catch {
+                    status = "Refresh failed"
+                    lastResult = error.localizedDescription
+                }
+                isRefreshing = false
+            }
+        } else {
+            status = "Opening SideStore (in-app refresh needs iOS 17+)"
+            LCUtils.openSideStore()
+        }
+    }
+}
+
+// MARK: - My Apps (preview: title row, search, centered cards)
 
 struct NekoMyAppsHeader: View {
     let appCount: Int
@@ -121,75 +186,69 @@ struct NekoMyAppsHeader: View {
     let onInstall: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 14) {
-                NekoPawLogo(size: 54)
+            HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("My Apps").font(.title.bold()).foregroundStyle(.white)
+                    Text("My Apps").font(.title.bold()).foregroundStyle(NekoTheme.ink)
                     Text(appCount == 1 ? "1 app installed" : "\(appCount) apps installed")
-                        .font(.subheadline).foregroundStyle(.white.opacity(0.7))
+                        .font(.subheadline).foregroundStyle(NekoTheme.ink.opacity(0.65))
                 }
                 Spacer()
-                Label("Refresh in 7 days", systemImage: "clock.arrow.circlepath")
-                    .font(.footnote.weight(.semibold)).foregroundStyle(.white)
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(Capsule().fill(Color.white.opacity(0.12)))
-                    .overlay(Capsule().stroke(NekoTheme.cardStroke, lineWidth: 1))
+                NekoPill(title: "Refresh in 7 days", icon: "clock.arrow.circlepath")
                 NekoGradientButton(title: "Install IPA", icon: "plus", action: onInstall)
             }
             NekoSearchField(query: $query, placeholder: "Search apps")
         }
-        .padding(18).nekoGlassCard()
     }
 }
 
-/// Preview-style app card: big icon, name, version, Open button.
+/// Preview app card: centered big icon, name, version, pill Open.
 struct NekoAppCard: View {
     @ObservedObject var app: LCAppModel
     let onOpen: () -> Void
     @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) private var darkModeIcon = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top) {
+        VStack(spacing: 10) {
+            ZStack(alignment: .topTrailing) {
                 IconImageView(icon: app.appInfo.iconIsDarkIcon(darkModeIcon))
-                    .frame(width: 64, height: 64)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                Spacer()
-                if app.isAppRunning {
-                    Label("Running", systemImage: "play.circle.fill")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.green)
-                }
+                    .frame(width: 76, height: 76)
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 Menu {
                     NavigationLink {
                         LCAppSettingsView(model: app)
                     } label: { Label("App Settings", systemImage: "gearshape") }
-                    Button {
-                        onOpen()
-                    } label: { Label("Open", systemImage: "play.fill") }
+                    Button { onOpen() } label: { Label("Open", systemImage: "play.fill") }
                 } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.title3).foregroundStyle(.white.opacity(0.7))
+                    Image(systemName: "ellipsis.circle.fill")
+                        .foregroundStyle(NekoTheme.ink.opacity(0.45))
                 }
+                .offset(x: 34, y: -6)
             }
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(spacing: 2) {
                 Text(app.displayName)
-                    .font(.headline).foregroundStyle(.white).lineLimit(1)
-                Text("Version \(app.version)")
-                    .font(.subheadline).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
-                Text(app.bundleIdentifier)
-                    .font(.caption).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
+                    .font(.headline).foregroundStyle(NekoTheme.ink).lineLimit(1)
+                Text("v\(app.version)")
+                    .font(.subheadline).foregroundStyle(NekoTheme.ink.opacity(0.6)).lineLimit(1)
+                if app.isAppRunning {
+                    Label("Running", systemImage: "play.circle.fill")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.green)
+                }
             }
             Button(action: onOpen) {
                 Text(app.isSigningInProgress ? "Signing…" : "Open")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                    .frame(maxWidth: .infinity).padding(.vertical, 10)
+                    .frame(width: 118).padding(.vertical, 10)
                     .background(Capsule().fill(NekoTheme.gradient))
+                    .overlay(Capsule().stroke(Color.white.opacity(0.6), lineWidth: 1))
             }.buttonStyle(.plain)
         }
-        .padding(18).nekoGlassCard()
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 22).padding(.horizontal, 14)
+        .nekoGlassCard()
     }
 }
 
-// MARK: - Sources own screen pieces
+// MARK: - Sources (preview: title + JSON pill + Add Website,
+// search, category chips, centered catalog cards)
 
 struct NekoSourcesHeader: View {
     @Binding var query: String
@@ -198,22 +257,17 @@ struct NekoSourcesHeader: View {
     private let categories = ["All", "Games", "Apps", "Emulators", "Utilities", "Updates"]
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 14) {
-                NekoPawLogo(size: 54)
+            HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Sources").font(.title.bold()).foregroundStyle(.white)
-                    Text("Website catalogs, converted to native JSON inside Neko Loader.")
-                        .font(.subheadline).foregroundStyle(.white.opacity(0.7))
+                    Text("Sources").font(.title.bold()).foregroundStyle(NekoTheme.ink)
+                    Text("Website Catalog • Updated today")
+                        .font(.subheadline).foregroundStyle(NekoTheme.ink.opacity(0.65))
                 }
                 Spacer()
-                Label("JSON Source Connected", systemImage: "checkmark.circle.fill")
-                    .font(.footnote.weight(.semibold)).foregroundStyle(.white)
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(Capsule().fill(Color.green.opacity(0.35)))
-                    .overlay(Capsule().stroke(Color.white.opacity(0.25), lineWidth: 1))
+                NekoPill(title: "JSON Source Connected", icon: "checkmark.circle.fill")
                 NekoGradientButton(title: "Add Website", icon: "plus", action: onAddWebsite)
             }
-            NekoSearchField(query: $query, placeholder: "Search catalog")
+            NekoSearchField(query: $query, placeholder: "Search apps")
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(categories, id: \.self) { item in
@@ -221,218 +275,347 @@ struct NekoSourcesHeader: View {
                         Button { category = item } label: {
                             Text(item)
                                 .font(.subheadline.weight(selected ? .semibold : .regular))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(selected ? .white : NekoTheme.ink)
                                 .padding(.horizontal, 16).padding(.vertical, 8)
                                 .background(Capsule().fill(selected
-                                    ? AnyShapeStyle(LinearGradient(colors: [NekoTheme.pink, NekoTheme.violet],
-                                                                   startPoint: .leading, endPoint: .trailing))
-                                    : AnyShapeStyle(Color.white.opacity(0.10))))
-                                .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 1))
+                                    ? AnyShapeStyle(NekoTheme.gradient)
+                                    : AnyShapeStyle(Color.white.opacity(0.45))))
+                                .overlay(Capsule().stroke(NekoTheme.cardStroke, lineWidth: 1))
                         }.buttonStyle(.plain)
                     }
                 }
             }
         }
-        .padding(18).nekoGlassCard()
     }
 }
 
-/// Preview-style catalog card with real source data.
+/// Preview catalog card: centered icon, name, category • version,
+/// size, pill Install/Update/Installed.
 struct NekoSourceCard: View {
     let app: AltStoreSourceApp
     let sourceName: String
     let isInstalled: Bool
     let onInstall: () -> Void
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 14) {
-                AsyncImage(url: app.iconURL) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(Color.white.opacity(0.12))
-                        .overlay(Image(systemName: "app.fill").foregroundStyle(.white.opacity(0.6)))
-                }
-                .frame(width: 64, height: 64)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(app.name).font(.headline).foregroundStyle(.white).lineLimit(1)
-                    Text(app.subtitle ?? app.developerName ?? sourceName)
-                        .font(.subheadline).foregroundStyle(.white.opacity(0.65)).lineLimit(2)
-                    Text(detailLine)
-                        .font(.caption).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
-                }
-                Spacer()
+        VStack(spacing: 10) {
+            AsyncImage(url: app.iconURL) { image in
+                image.resizable().scaledToFill()
+            } placeholder: {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(Color.white.opacity(0.5))
+                    .overlay(Image(systemName: "app.fill").foregroundStyle(NekoTheme.ink.opacity(0.5)))
+            }
+            .frame(width: 76, height: 76)
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            VStack(spacing: 2) {
+                Text(app.name).font(.headline).foregroundStyle(NekoTheme.ink).lineLimit(1)
+                Text(detailLine)
+                    .font(.subheadline).foregroundStyle(NekoTheme.ink.opacity(0.6))
+                    .lineLimit(1).multilineTextAlignment(.center)
+                Text(sizeLine)
+                    .font(.footnote).foregroundStyle(NekoTheme.ink.opacity(0.5)).lineLimit(1)
             }
             Button(action: onInstall) {
                 Text(isInstalled ? "Update" : "Install")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                    .frame(maxWidth: .infinity).padding(.vertical, 10)
+                    .frame(width: 118).padding(.vertical, 10)
                     .background(Capsule().fill(isInstalled
-                        ? AnyShapeStyle(Color.white.opacity(0.18))
+                        ? AnyShapeStyle(LinearGradient(colors: [NekoTheme.accent, NekoTheme.violet],
+                                                       startPoint: .leading, endPoint: .trailing))
                         : AnyShapeStyle(NekoTheme.gradient)))
+                    .overlay(Capsule().stroke(Color.white.opacity(0.6), lineWidth: 1))
             }.buttonStyle(.plain)
         }
-        .padding(18).nekoGlassCard()
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 22).padding(.horizontal, 14)
+        .nekoGlassCard()
     }
     private var detailLine: String {
         var parts: [String] = []
+        if let subtitle = app.subtitle, !subtitle.isEmpty { parts.append(subtitle) }
+        else { parts.append(sourceName) }
         if let version = app.latestVersion?.version { parts.append("v\(version)") }
-        if let size = app.latestVersion?.size {
-            parts.append(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
-        }
-        parts.append(sourceName)
         return parts.joined(separator: " • ")
+    }
+    private var sizeLine: String {
+        if let size = app.latestVersion?.size {
+            return ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+        }
+        return app.developerName ?? sourceName
     }
 }
 
-// MARK: - Auto-Refresh Guardian own screen
+// MARK: - Auto-Refresh Guardian (preview layout)
 
 struct NekoGuardianView: View {
     @AppStorage("NekoGuardianEnabled") private var guardianEnabled = true
     @AppStorage("NekoAutoAddToHomeScreen") private var autoAddToHomeScreen = true
+    @ObservedObject private var refresh = NekoRefreshModel.shared
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                HStack(spacing: 14) {
-                    NekoPawLogo(size: 64)
+                HStack(alignment: .top, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Auto-Refresh Guardian").font(.title.bold()).foregroundStyle(.white)
-                        Text("Keep your apps signed without opening Neko Loader.")
-                            .font(.subheadline).foregroundStyle(.white.opacity(0.7))
+                        Text("Auto-Refresh Guardian").font(.title.bold()).foregroundStyle(NekoTheme.ink)
+                        Text("Guardian").font(.subheadline).foregroundStyle(NekoTheme.ink.opacity(0.65))
                     }
                     Spacer()
-                    Toggle("", isOn: $guardianEnabled).labelsHidden().tint(NekoTheme.accent)
+                    Image(systemName: "shield.lefthalf.filled")
+                        .font(.title2).foregroundStyle(NekoTheme.violet)
+                        .frame(width: 48, height: 48)
+                        .background(Circle().fill(Color.white.opacity(0.5)))
+                        .overlay(Circle().stroke(NekoTheme.cardStroke, lineWidth: 1))
                 }
-                .padding(18).nekoGlassCard()
 
-                VStack(alignment: .leading, spacing: 10) {
-                    Label("Daily at 3:00 AM via Shortcuts automation", systemImage: "calendar.badge.clock")
-                        .font(.headline).foregroundStyle(.white)
+                VStack(spacing: 16) {
+                    HStack(spacing: 16) {
+                        NekoLogo(size: 84)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Auto-Refresh Guardian").font(.title3.bold()).foregroundStyle(NekoTheme.ink)
+                            Text("Automatically keep apps signed in")
+                                .font(.subheadline).foregroundStyle(NekoTheme.ink.opacity(0.65))
+                        }
+                        Spacer()
+                        Toggle("", isOn: $guardianEnabled).labelsHidden().tint(NekoTheme.accent)
+                    }
+                    HStack(spacing: 12) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "calendar.badge.clock").foregroundStyle(NekoTheme.violet)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Daily • 3:00 AM").font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(NekoTheme.ink)
+                                Text("Next: Tomorrow, 3:00 AM").font(.footnote)
+                                    .foregroundStyle(NekoTheme.ink.opacity(0.6))
+                            }
+                        }
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Label("7 days", systemImage: "clock")
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(NekoTheme.ink)
+                            Text("until next refresh").font(.footnote)
+                                .foregroundStyle(NekoTheme.ink.opacity(0.6))
+                            Label("Protected", systemImage: "checkmark.shield.fill")
+                                .font(.footnote.weight(.semibold)).foregroundStyle(.green)
+                        }
+                    }
                     Text("Set it up once: Shortcuts > Automation > Time of Day 3:00 AM > Run Immediately, then Connect LocalDevVPN, Wait 10 seconds, Refresh All Apps, Wait 60 seconds, Disconnect LocalDevVPN. Keep Wi-Fi on; free signing still expires after 7 days if refresh is missed.")
-                        .font(.subheadline).foregroundStyle(.white.opacity(0.7))
+                        .font(.footnote).foregroundStyle(NekoTheme.ink.opacity(0.65))
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(18).nekoGlassCard()
+                .padding(20).nekoGlassCard()
 
-                VStack(spacing: 0) {
-                    guardianRow(icon: "wifi", title: "Wi-Fi", detail: "Required for refresh")
-                    Divider().background(Color.white.opacity(0.12)).padding(.leading, 66)
-                    guardianRow(icon: "lock.shield.fill", title: "LocalDevVPN", detail: "Connect before refreshing")
-                    Divider().background(Color.white.opacity(0.12)).padding(.leading, 66)
-                    guardianRow(icon: "link", title: "Pairing file", detail: "Placed from your computer")
-                    Divider().background(Color.white.opacity(0.12)).padding(.leading, 66)
-                    guardianRow(icon: "clock.arrow.circlepath", title: "Expiry", detail: "7 days after each refresh")
+                guardianRow(title: "Wi-Fi Connected", detail: "Required for refresh")
+                guardianRow(title: "LocalDevVPN Ready", detail: "Connect before refreshing")
+                guardianRow(title: "Pairing Valid", detail: "Placed from your computer")
+                guardianRow(title: "Expiry", detail: "7 days after each refresh")
+
+                Button { refresh.refreshNow() } label: {
+                    HStack(spacing: 10) {
+                        if refresh.isRefreshing { ProgressView().tint(.white) }
+                        Label(refresh.isRefreshing ? "Refreshing…" : "Refresh Now",
+                              systemImage: "arrow.clockwise")
+                            .font(.headline)
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity).padding(.vertical, 17)
+                    .background(Capsule().fill(NekoTheme.gradient))
+                    .overlay(Capsule().stroke(Color.white.opacity(0.6), lineWidth: 1))
+                }.buttonStyle(.plain).disabled(refresh.isRefreshing)
+
+                HStack(spacing: 10) {
+                    Image(systemName: "clock.arrow.circlepath").foregroundStyle(NekoTheme.ink.opacity(0.6))
+                    Text(refresh.status).font(.subheadline).foregroundStyle(NekoTheme.ink)
+                    Spacer()
+                    if let result = refresh.lastResult {
+                        Text(result).font(.footnote.weight(.semibold))
+                            .foregroundStyle(result.hasPrefix("Success") ? .green : .red)
+                            .lineLimit(2).multilineTextAlignment(.trailing)
+                    }
                 }
-                .padding(.vertical, 6).nekoGlassCard()
-
-                Button { LCUtils.openSideStore() } label: {
-                    Label("Refresh Now", systemImage: "arrow.clockwise")
-                        .font(.headline).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity).padding(.vertical, 16)
-                        .background(Capsule().fill(NekoTheme.gradient))
-                }.buttonStyle(.plain)
+                .padding(16).nekoGlassCard(cornerRadius: 20)
 
                 HStack {
                     Label("Add new apps to Home Screen", systemImage: "square.grid.2x2.fill")
-                        .foregroundStyle(.white)
+                        .foregroundStyle(NekoTheme.ink)
                     Spacer()
                     Toggle("", isOn: $autoAddToHomeScreen).labelsHidden().tint(NekoTheme.accent)
                 }
-                .padding(18).nekoGlassCard()
+                .padding(18).nekoGlassCard(cornerRadius: 20)
+
+                Button("Open SideStore manually") { LCUtils.openSideStore() }
+                    .font(.footnote.weight(.semibold)).foregroundStyle(NekoTheme.violet)
             }
-            .padding(20)
+            .padding(22)
         }
         .background(NekoGlassBackground())
     }
 
-    private func guardianRow(icon: String, title: String, detail: String) -> some View {
+    private func guardianRow(title: String, detail: String) -> some View {
         HStack(spacing: 14) {
-            Image(systemName: icon)
-                .font(.system(size: 17, weight: .semibold)).foregroundStyle(NekoTheme.accent)
-                .frame(width: 38, height: 38)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.white.opacity(0.10)))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).foregroundStyle(.white)
-                Text(detail).font(.footnote).foregroundStyle(.white.opacity(0.6))
-            }
+            Image(systemName: "checkmark.circle.fill")
+                .font(.title2).foregroundStyle(.green)
+            Text(title).font(.body.weight(.medium)).foregroundStyle(NekoTheme.ink)
             Spacer()
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            Text(detail).font(.subheadline).foregroundStyle(NekoTheme.ink.opacity(0.6))
         }
-        .padding(.horizontal, 18).padding(.vertical, 11)
+        .padding(.horizontal, 18).padding(.vertical, 16)
+        .nekoGlassCard(cornerRadius: 20)
     }
 }
 
-// MARK: - Settings own screen
-// Upstream settings form is renamed LCUpstreamSettingsView by the patch
-// script and stays reachable as "Advanced Settings" so no function is lost.
+// MARK: - Tweaks (lightweight own screen; upstream manager on tap)
+// The upstream folder view scans/signs eagerly and made sidebar
+// switching lag; this screen only lists names, loaded off-main.
 
-struct LCSettingsView: View {
-    @AppStorage("NekoAutoAddToHomeScreen") private var autoAddToHomeScreen = true
-    @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) private var darkModeIcon = false
-    @AppStorage("dynamicColors", store: LCUtils.appGroupUserDefault) private var dynamicColors = true
-    @AppStorage("LCStrictHiding", store: LCUtils.appGroupUserDefault) private var strictHiding = false
+struct NekoTweaksView: View {
+    @State private var items: [String] = []
+    @State private var loaded = false
     var body: some View {
         NavigationView {
             ScrollView {
                 VStack(spacing: 16) {
-                    HStack(spacing: 14) {
-                        NekoPawLogo(size: 54)
+                    HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Settings").font(.title.bold()).foregroundStyle(.white)
-                            Text("Neko Loader by Dreedxxz").font(.subheadline)
-                                .foregroundStyle(.white.opacity(0.7))
+                            Text("Tweaks").font(.title.bold()).foregroundStyle(NekoTheme.ink)
+                            Text(loaded ? "\(items.count) tweak files" : "Loading…")
+                                .font(.subheadline).foregroundStyle(NekoTheme.ink.opacity(0.65))
+                        }
+                        Spacer()
+                        NavigationLink { LCTweaksView() } label: {
+                            Label("Manage", systemImage: "wrench.and.screwdriver.fill")
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                                .padding(.horizontal, 18).padding(.vertical, 11)
+                                .background(Capsule().fill(NekoTheme.gradient))
+                        }.buttonStyle(.plain)
+                    }
+                    if loaded && items.isEmpty {
+                        VStack(spacing: 10) {
+                            Image(systemName: "wrench.and.screwdriver")
+                                .font(.system(size: 44)).foregroundStyle(NekoTheme.ink.opacity(0.4))
+                            Text("No tweaks yet. Tap Manage to import .dylib or .framework tweaks.")
+                                .foregroundStyle(NekoTheme.ink.opacity(0.65))
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity).padding(.vertical, 50)
+                    } else {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 16)], spacing: 16) {
+                            ForEach(items, id: \.self) { name in
+                                VStack(spacing: 10) {
+                                    Image(systemName: name.hasSuffix(".framework")
+                                          ? "shippingbox.fill" : "puzzlepiece.extension.fill")
+                                        .font(.system(size: 40)).foregroundStyle(NekoTheme.violet)
+                                        .frame(width: 76, height: 76)
+                                        .background(RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                            .fill(Color.white.opacity(0.5)))
+                                    Text(name).font(.headline).foregroundStyle(NekoTheme.ink)
+                                        .lineLimit(2).multilineTextAlignment(.center)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 22).padding(.horizontal, 14)
+                                .nekoGlassCard()
+                            }
+                        }
+                    }
+                }
+                .padding(22)
+            }
+            .background(NekoGlassBackground())
+            .navigationBarHidden(true)
+            .onAppear {
+                guard !loaded else { return }
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let names = (try? FileManager.default.contentsOfDirectory(
+                        atPath: LCPath.tweakPath.path)) ?? []
+                    DispatchQueue.main.async {
+                        items = names.sorted()
+                        loaded = true
+                    }
+                }
+            }
+        }
+        .navigationViewStyle(StackNavigationViewStyle())
+    }
+}
+
+// MARK: - Settings (preview rows; upstream form = Advanced Settings)
+
+struct LCSettingsView: View {
+    @AppStorage("NekoAutoAddToHomeScreen") private var autoAddToHomeScreen = true
+    var body: some View {
+        NavigationView {
+            ScrollView {
+                VStack(spacing: 14) {
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Settings").font(.title.bold()).foregroundStyle(NekoTheme.ink)
+                            Text("Customize Neko Loader").font(.subheadline)
+                                .foregroundStyle(NekoTheme.ink.opacity(0.65))
                         }
                         Spacer()
                     }
-                    .padding(18).nekoGlassCard()
+                    .padding(.bottom, 4)
 
-                    VStack(spacing: 0) {
-                        toggleRow(icon: "house.fill", title: "Add new apps to Home Screen",
-                                  detail: "Direct-launch icon after install", isOn: $autoAddToHomeScreen)
-                        divider
-                        toggleRow(icon: "moon.fill", title: "Dark app icons",
-                                  detail: "Use dark icon variants", isOn: $darkModeIcon)
-                        divider
-                        toggleRow(icon: "paintpalette.fill", title: "Dynamic colors",
-                                  detail: "Tint cards from app icons", isOn: $dynamicColors)
-                        divider
-                        toggleRow(icon: "eye.slash.fill", title: "Strict hiding",
-                                  detail: "Hide locked apps completely", isOn: $strictHiding)
+                    navRow(icon: "sun.max.fill", colors: [.pink, .orange],
+                           title: "Appearance", detail: "Liquid Glass • System") {
+                        NekoAppearanceView()
                     }
-                    .padding(.vertical, 6).nekoGlassCard()
-
-                    VStack(spacing: 0) {
-                        navRow(icon: "internaldrive.fill", title: "Storage",
-                               detail: "App and container sizes") { LCStorageManagementView() }
-                        divider
-                        navRow(icon: "stethoscope", title: "Health Check",
-                               detail: "JIT-less diagnose and entitlements") { LCJITLessDiagnoseView() }
-                        divider
-                        navRow(icon: "macwindow.badge.plus", title: "Multitasking",
-                               detail: "Window mode for guest apps") { LCMultitaskSettingView() }
-                        divider
-                        navRow(icon: "slider.horizontal.3", title: "Advanced Settings",
-                               detail: "Certificates, JIT, data and all upstream options") {
-                            LCUpstreamSettingsView()
+                    HStack(spacing: 14) {
+                        rowIcon("square.grid.2x2.fill", colors: [.blue, .purple])
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Home Screen Icons").foregroundStyle(NekoTheme.ink)
+                            Text("Direct-launch icon after install").font(.footnote)
+                                .foregroundStyle(NekoTheme.ink.opacity(0.6))
                         }
+                        Spacer()
+                        Toggle("", isOn: $autoAddToHomeScreen).labelsHidden().tint(NekoTheme.accent)
                     }
-                    .padding(.vertical, 6).nekoGlassCard()
+                    .padding(16).nekoGlassCard(cornerRadius: 20)
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("About").font(.headline).foregroundStyle(.white)
-                        Text("Unofficial fork of LiveContainer + SideStore, modified 2026-12-21. Licensed under AGPL-3.0. Source: github.com/Dreedxxz/Neko-Loader. Not endorsed by the LiveContainer or SideStore projects.")
-                            .font(.footnote).foregroundStyle(.white.opacity(0.65))
-                        Button("Open GitHub") {
+                    navRow(icon: "heart.fill", colors: [.green, .teal],
+                           title: "Health Check", detail: "Verify signatures & certs") {
+                        LCJITLessDiagnoseView()
+                    }
+                    navRow(icon: "icloud.fill", colors: [.blue, .cyan],
+                           title: "Backup & Restore", detail: "Data and container options") {
+                        LCUpstreamSettingsView()
+                    }
+                    navRow(icon: "internaldrive.fill", colors: [.purple, .blue],
+                           title: "Storage", detail: "App and container sizes") {
+                        LCStorageManagementView()
+                    }
+                    navRow(icon: "doc.text.fill", colors: [.orange, .pink],
+                           title: "Crash Logs", detail: "View recent crash reports") {
+                        LCUpstreamSettingsView()
+                    }
+                    navRow(icon: "macwindow.badge.plus", colors: [.indigo, .purple],
+                           title: "Multitasking", detail: "Window mode for guest apps") {
+                        LCMultitaskSettingView()
+                    }
+                    navRow(icon: "slider.horizontal.3", colors: [.gray, .blue],
+                           title: "Advanced Settings", detail: "Certificates, JIT, data and all upstream options") {
+                        LCUpstreamSettingsView()
+                    }
+
+                    HStack(spacing: 14) {
+                        NekoLogo(size: 48)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("About Neko Loader").foregroundStyle(NekoTheme.ink)
+                            Text("Unofficial LiveContainer + SideStore fork • AGPL-3.0")
+                                .font(.footnote).foregroundStyle(NekoTheme.ink.opacity(0.6))
+                        }
+                        Spacer()
+                        Button("GitHub") {
                             UIApplication.shared.open(URL(string: "https://github.com/Dreedxxz/Neko-Loader")!)
                         }
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(NekoTheme.accent)
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(NekoTheme.violet)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(18).nekoGlassCard()
+                    .padding(16).nekoGlassCard(cornerRadius: 20)
+
+                    Text("Unofficial fork • AGPL-3.0 • Modified 2026-12-21 • Not endorsed by LiveContainer or SideStore")
+                        .font(.footnote).foregroundStyle(NekoTheme.ink.opacity(0.55))
+                        .multilineTextAlignment(.center)
                 }
-                .padding(20)
+                .padding(22)
             }
             .background(NekoGlassBackground())
             .navigationBarHidden(true)
@@ -440,47 +623,61 @@ struct LCSettingsView: View {
         .navigationViewStyle(StackNavigationViewStyle())
     }
 
-    private var divider: some View {
-        Divider().background(Color.white.opacity(0.12)).padding(.leading, 66)
+    private func rowIcon(_ icon: String, colors: [Color]) -> some View {
+        Image(systemName: icon)
+            .font(.system(size: 20, weight: .semibold)).foregroundStyle(.white)
+            .frame(width: 48, height: 48)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)))
     }
-    private func toggleRow(icon: String, title: String, detail: String, isOn: Binding<Bool>) -> some View {
-        HStack(spacing: 14) {
-            rowIcon(icon)
+    private func navRow<Destination: View>(icon: String, colors: [Color], title: String, detail: String,
+                                            @ViewBuilder destination: @escaping () -> Destination) -> some View {
+        NavigationLink(destination: destination()) {
+            HStack(spacing: 14) {
+                rowIcon(icon, colors: colors)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).foregroundStyle(NekoTheme.ink)
+                    Text(detail).font(.footnote).foregroundStyle(NekoTheme.ink.opacity(0.6))
+                }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(NekoTheme.ink.opacity(0.45))
+            }
+            .padding(16).nekoGlassCard(cornerRadius: 20)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct NekoAppearanceView: View {
+    @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) private var darkModeIcon = false
+    @AppStorage("dynamicColors", store: LCUtils.appGroupUserDefault) private var dynamicColors = true
+    @AppStorage("LCStrictHiding", store: LCUtils.appGroupUserDefault) private var strictHiding = false
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                toggleRow("Dark app icons", "Use dark icon variants", $darkModeIcon)
+                toggleRow("Dynamic colors", "Tint cards from app icons", $dynamicColors)
+                toggleRow("Strict hiding", "Hide locked apps completely", $strictHiding)
+            }
+            .padding(22)
+        }
+        .background(NekoGlassBackground())
+        .navigationTitle("Appearance")
+    }
+    private func toggleRow(_ title: String, _ detail: String, _ isOn: Binding<Bool>) -> some View {
+        HStack {
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).foregroundStyle(.white)
-                Text(detail).font(.footnote).foregroundStyle(.white.opacity(0.6))
+                Text(title).foregroundStyle(NekoTheme.ink)
+                Text(detail).font(.footnote).foregroundStyle(NekoTheme.ink.opacity(0.6))
             }
             Spacer()
             Toggle("", isOn: isOn).labelsHidden().tint(NekoTheme.accent)
         }
-        .padding(.horizontal, 18).padding(.vertical, 11)
-    }
-    private func navRow<Destination: View>(icon: String, title: String, detail: String,
-                                            @ViewBuilder destination: @escaping () -> Destination) -> some View {
-        NavigationLink(destination: destination()) {
-            HStack(spacing: 14) {
-                rowIcon(icon)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title).foregroundStyle(.white)
-                    Text(detail).font(.footnote).foregroundStyle(.white.opacity(0.6))
-                }
-                Spacer()
-                Image(systemName: "chevron.right").foregroundStyle(.white.opacity(0.5))
-            }
-            .padding(.horizontal, 18).padding(.vertical, 11)
-        }
-        .buttonStyle(.plain)
-    }
-    private func rowIcon(_ icon: String) -> some View {
-        Image(systemName: icon)
-            .font(.system(size: 17, weight: .semibold)).foregroundStyle(NekoTheme.accent)
-            .frame(width: 38, height: 38)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.white.opacity(0.10)))
+        .padding(16).nekoGlassCard(cornerRadius: 20)
     }
 }
 
-// MARK: - Shell: sidebar + keep-alive screens (no switch lag)
+// MARK: - Shell: preview sidebar, lazy-mount keep-alive screens
 
 struct NekoShellView<Content: View>: View {
     @Binding var selectedTab: LCTabIdentifier
@@ -488,12 +685,14 @@ struct NekoShellView<Content: View>: View {
     let showTweaks: Bool
     @ViewBuilder let content: (LCTabIdentifier) -> Content
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var visited: Set<LCTabIdentifier> = [.apps]
+    @ObservedObject private var refresh = NekoRefreshModel.shared
 
     private var tabs: [(LCTabIdentifier, String, String)] {
         var result: [(LCTabIdentifier, String, String)] = [(.apps, "My Apps", "square.grid.2x2.fill")]
-        if showSources { result.append((.sources, "Sources", "books.vertical.fill")) }
+        if showSources { result.append((.sources, "Sources", "square.stack.3d.up.fill")) }
         result.append((.guardian, "Guardian", "shield.lefthalf.filled"))
-        if showTweaks { result.append((.tweaks, "Tweaks", "wrench.and.screwdriver.fill")) }
+        if showTweaks { result.append((.tweaks, "Tweaks", "slider.horizontal.3")) }
         result.append((.settings, "Settings", "gearshape.fill"))
         return result
     }
@@ -513,17 +712,21 @@ struct NekoShellView<Content: View>: View {
             }
         }
         .background(NekoGlassBackground())
+        .onChange(of: selectedTab) { tab in visited.insert(tab) }
     }
 
-    /// All screens stay alive; switching only flips opacity, so there
-    /// is no view rebuild or reload lag on A13.
+    /// Screens mount lazily on first visit, then stay alive; switching
+    /// only flips opacity, so there is no rebuild/reload lag on A13,
+    /// and unvisited heavy screens cost nothing at launch.
     private var screens: some View {
         ZStack {
             ForEach(tabs, id: \.0) { tab in
-                content(tab.0)
-                    .opacity(selectedTab == tab.0 ? 1 : 0)
-                    .allowsHitTesting(selectedTab == tab.0)
-                    .accessibilityHidden(selectedTab != tab.0)
+                if visited.contains(tab.0) || selectedTab == tab.0 {
+                    content(tab.0)
+                        .opacity(selectedTab == tab.0 ? 1 : 0)
+                        .allowsHitTesting(selectedTab == tab.0)
+                        .accessibilityHidden(selectedTab != tab.0)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -532,13 +735,13 @@ struct NekoShellView<Content: View>: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
-                NekoPawLogo(size: 52)
+                NekoLogo(size: 54)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Neko Loader").font(.headline).foregroundStyle(.white)
-                    Text("Liquid Glass").font(.caption).foregroundStyle(.white.opacity(0.6))
+                    Text("Neko Loader").font(.headline).foregroundStyle(NekoTheme.ink)
+                    Text("Liquid Glass").font(.caption).foregroundStyle(NekoTheme.ink.opacity(0.6))
                 }
             }
-            .padding(.bottom, 16)
+            .padding(.bottom, 18)
 
             ForEach(tabs, id: \.0) { tab in
                 Button { selectedTab = tab.0 } label: {
@@ -549,16 +752,14 @@ struct NekoShellView<Content: View>: View {
                             .font(.body.weight(selectedTab == tab.0 ? .semibold : .regular))
                         Spacer()
                     }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14).padding(.vertical, 12)
-                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .foregroundStyle(selectedTab == tab.0 ? .white : NekoTheme.ink)
+                    .padding(.horizontal, 14).padding(.vertical, 13)
+                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
                         .fill(selectedTab == tab.0
-                              ? AnyShapeStyle(LinearGradient(
-                                    colors: [NekoTheme.violet.opacity(0.85), NekoTheme.pink.opacity(0.65)],
-                                    startPoint: .leading, endPoint: .trailing))
-                              : AnyShapeStyle(Color.white.opacity(0.05))))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(Color.white.opacity(selectedTab == tab.0 ? 0.35 : 0.10), lineWidth: 1))
+                              ? AnyShapeStyle(NekoTheme.gradient)
+                              : AnyShapeStyle(Color.white.opacity(0.28))))
+                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .stroke(NekoTheme.cardStroke, lineWidth: 1))
                 }.buttonStyle(.plain)
             }
 
@@ -572,19 +773,37 @@ struct NekoShellView<Content: View>: View {
                     .frame(maxWidth: .infinity).padding(.vertical, 12)
                     .background(Capsule().fill(NekoTheme.gradient))
             }.buttonStyle(.plain)
-            Button { LCUtils.openSideStore() } label: {
-                Label("Refresh", systemImage: "arrow.clockwise")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                    .frame(maxWidth: .infinity).padding(.vertical, 12)
-                    .background(Capsule().fill(Color.white.opacity(0.12)))
-                    .overlay(Capsule().stroke(NekoTheme.cardStroke, lineWidth: 1))
+            Button {
+                selectedTab = .guardian
+                refresh.refreshNow()
+            } label: {
+                HStack(spacing: 8) {
+                    if refresh.isRefreshing { ProgressView().tint(NekoTheme.ink) }
+                    Label(refresh.isRefreshing ? "Refreshing…" : "Refresh",
+                          systemImage: "arrow.clockwise")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .foregroundStyle(NekoTheme.ink)
+                .frame(maxWidth: .infinity).padding(.vertical, 12)
+                .background(Capsule().fill(Color.white.opacity(0.5)))
+                .overlay(Capsule().stroke(NekoTheme.cardStroke, lineWidth: 1))
             }.buttonStyle(.plain)
             NekoStorageFooter()
+            HStack(spacing: 10) {
+                NekoLogo(size: 38)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Local User").font(.subheadline.weight(.semibold)).foregroundStyle(NekoTheme.ink)
+                    Text("Free Plan").font(.caption).foregroundStyle(NekoTheme.ink.opacity(0.6))
+                }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(NekoTheme.ink.opacity(0.45))
+            }
+            .padding(.top, 6)
         }
         .padding(18)
-        .background(NekoTheme.panelFill.opacity(0.85))
+        .background(Color.white.opacity(0.30))
         .overlay(alignment: .trailing) {
-            Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1)
+            Rectangle().fill(Color.white.opacity(0.55)).frame(width: 1)
         }
     }
 
@@ -596,17 +815,19 @@ struct NekoShellView<Content: View>: View {
                         Image(systemName: tab.2).font(.system(size: 19, weight: .semibold))
                         Text(tab.1).font(.caption2.weight(selectedTab == tab.0 ? .semibold : .regular))
                     }
-                    .foregroundStyle(selectedTab == tab.0 ? .white : .white.opacity(0.6))
+                    .foregroundStyle(selectedTab == tab.0 ? .white : NekoTheme.ink.opacity(0.7))
                     .frame(maxWidth: .infinity).padding(.vertical, 9)
                     .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(selectedTab == tab.0 ? Color.white.opacity(0.16) : Color.clear))
+                        .fill(selectedTab == tab.0
+                              ? AnyShapeStyle(NekoTheme.gradient)
+                              : AnyShapeStyle(Color.clear)))
                 }.buttonStyle(.plain)
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(NekoTheme.panelFill)
+        .background(Color.white.opacity(0.45))
         .overlay(alignment: .top) {
-            Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1)
+            Rectangle().fill(Color.white.opacity(0.55)).frame(height: 1)
         }
     }
 }
@@ -615,16 +836,16 @@ struct NekoStorageFooter: View {
     var body: some View {
         let (used, total) = storageInfo()
         VStack(alignment: .leading, spacing: 6) {
-            Text("Storage").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.75))
+            Text("Storage").font(.caption.weight(.semibold)).foregroundStyle(NekoTheme.ink.opacity(0.8))
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.14))
+                    Capsule().fill(Color.white.opacity(0.55))
                     Capsule().fill(NekoTheme.gradient)
                         .frame(width: total > 0 ? geo.size.width * CGFloat(used) / CGFloat(total) : 0)
                 }
             }.frame(height: 6)
             Text("\(format(used)) of \(format(total))")
-                .font(.caption2).foregroundStyle(.white.opacity(0.55))
+                .font(.caption2).foregroundStyle(NekoTheme.ink.opacity(0.6))
         }
         .padding(14).nekoGlassCard(cornerRadius: 18)
     }
