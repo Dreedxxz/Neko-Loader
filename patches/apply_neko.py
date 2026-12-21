@@ -477,6 +477,25 @@ _font_path.write_bytes(_b64.b64decode((repo / "assets-b64/Doto.ttf.b64").read_te
 patch("LiveContainer/Info.plist",
       "<key>CFBundleDisplayName</key>",
       "<key>UIAppFonts</key>\n\t<array>\n\t\t<string>Doto.ttf</string>\n\t</array>\n\t<key>CFBundleDisplayName</key>")
+# Explicit resource entry: synchronized-group membership does not copy
+# unknown .ttf types into the app bundle (verified in v1.5.0 build 1).
+_pbx2 = root / "LiveContainer.xcodeproj/project.pbxproj"
+_pt2 = _pbx2.read_text()
+_font_build = "4E454B4F444F544F465F4E54"
+_font_ref = "4E454B4F444F544F52454631"
+if _font_build not in _pt2:
+    _pt2 = _pt2.replace(
+        "/* End PBXBuildFile section */",
+        "\t\t" + _font_build + " /* Doto.ttf in Resources */ = {isa = PBXBuildFile; fileRef = " + _font_ref + " /* Doto.ttf */; };\n/* End PBXBuildFile section */", 1)
+    _pt2 = _pt2.replace(
+        "/* End PBXFileReference section */",
+        "\t\t" + _font_ref + " /* Doto.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = Resources/Doto.ttf; sourceTree = \"<group>\"; };\n/* End PBXFileReference section */", 1)
+    _pt2 = _pt2.replace(
+        "17DCE99B2C7067EC00731D42 /* Resources */ = {\n\t		isa = PBXResourcesBuildPhase;\n\t		buildActionMask = 2147483647;\n\t		files = (",
+        "17DCE99B2C7067EC00731D42 /* Resources */ = {\n\t		isa = PBXResourcesBuildPhase;\n\t		buildActionMask = 2147483647;\n\t		files = (\n\t			" + _font_build + " /* Doto.ttf in Resources */,",
+        1)
+    _pbx2.write_text(_pt2)
+    print("added Doto.ttf resource entry")
 print("added Doto font")
 
 print("Neko Loader patches applied.")
