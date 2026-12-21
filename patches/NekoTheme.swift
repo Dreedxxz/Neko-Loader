@@ -343,7 +343,9 @@ struct NekoAppCard: View {
     // reliably tappable on iOS (v1.6 device report: App Settings in
     // the three-dot menu did nothing), so settings/home-screen/copy
     // are callbacks, never links inside the menu.
+    var onOpenMultitask: () -> Void = {}
     var onOpenSettings: () -> Void = {}
+    var onOpenDataFolder: () -> Void = {}
     var onAddToHomeScreen: () -> Void = {}
     var onCopyLaunchURL: () -> Bool = { false }
     @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) private var darkModeIcon = false
@@ -359,6 +361,11 @@ struct NekoAppCard: View {
         Button { onOpen() } label: {
             Label("Open", systemImage: "play.circle.fill")
         }
+        if #available(iOS 16.0, *) {
+            Button { onOpenMultitask() } label: {
+                Label("Open in Multitask", systemImage: "macwindow.badge.plus")
+            }
+        }
         Button { onOpenSettings() } label: {
             Label("App Settings", systemImage: "gearshape.fill")
         }
@@ -369,6 +376,11 @@ struct NekoAppCard: View {
             if onCopyLaunchURL() { showLaunchURLCopied = true }
         } label: {
             Label("Copy Launch URL", systemImage: "link")
+        }
+        if !app.uiIsShared, app.uiSelectedContainer != nil {
+            Button { onOpenDataFolder() } label: {
+                Label("Open Data Folder", systemImage: "folder.fill")
+            }
         }
         Divider()
         if !app.uiIsShared {
@@ -711,7 +723,7 @@ struct NekoGuardianView: View {
                 .padding(16).nekoGlassCard(cornerRadius: 20)
 
                 HStack {
-                    Label("Add new apps to Home Screen", systemImage: "square.grid.2x2.fill")
+                    Label("Ask to add new apps to Home Screen", systemImage: "square.grid.2x2.fill")
                         .foregroundStyle(NekoTheme.ink)
                     Spacer()
                     Toggle("", isOn: $autoAddToHomeScreen).labelsHidden().tint(NekoTheme.accent)
@@ -865,8 +877,8 @@ struct LCSettingsView: View {
                     HStack(spacing: 14) {
                         rowIcon("square.grid.2x2.fill", colors: [.blue, .purple])
                         VStack(alignment: .leading, spacing: 1) {
-                            Text("Home Screen Icons").foregroundStyle(NekoTheme.ink)
-                            Text("Direct-launch icon after install").font(.footnote)
+                            Text("Ask to add new apps to Home Screen").foregroundStyle(NekoTheme.ink)
+                            Text("Offer a direct-launch icon after install").font(.footnote)
                                 .foregroundStyle(NekoTheme.ink.opacity(0.6))
                         }
                         Spacer()

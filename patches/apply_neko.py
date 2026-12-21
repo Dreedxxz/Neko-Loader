@@ -158,6 +158,14 @@ patch(app_list,
         }
     }
 
+    func nekoOpenDataFolder(app: LCAppModel) {
+        guard let folderName = app.uiSelectedContainer?.folderName,
+              let url = URL(string: "shareddocuments://\\(LCPath.dataPath.path)/\\(folderName)") else {
+            return
+        }
+        UIApplication.shared.open(url)
+    }
+
     func nekoCopyLaunchURL(app: LCAppModel) -> Bool {
         guard let relativeBundlePath = app.appInfo.relativeBundlePath else {
             return false
@@ -346,7 +354,7 @@ regex_patch(app_list,
                                             errorShow = true
                                         }
                                     }
-                                }, onUninstall: { removeApp(app: app) }, onOpenSettings: { nekoOpenAppSettings(app: app) }, onAddToHomeScreen: { nekoAddToHomeScreen(app: app) }, onCopyLaunchURL: { nekoCopyLaunchURL(app: app) })
+                                }, onUninstall: { removeApp(app: app) }, onOpenSettings: { nekoOpenAppSettings(app: app) }, onAddToHomeScreen: { nekoAddToHomeScreen(app: app) }, onCopyLaunchURL: { nekoCopyLaunchURL(app: app) }, onOpenMultitask: { Task { do { try await app.runApp(multitask: true) } catch { errorInfo = error.localizedDescription; errorShow = true } } }, onOpenDataFolder: { nekoOpenDataFolder(app: app) })
                             }
                         }
                     }
@@ -365,7 +373,7 @@ regex_patch(app_list,
                                             errorShow = true
                                         }
                                     }
-                                }, onUninstall: { removeApp(app: app) }, onOpenSettings: { nekoOpenAppSettings(app: app) }, onAddToHomeScreen: { nekoAddToHomeScreen(app: app) }, onCopyLaunchURL: { nekoCopyLaunchURL(app: app) })
+                                }, onUninstall: { removeApp(app: app) }, onOpenSettings: { nekoOpenAppSettings(app: app) }, onAddToHomeScreen: { nekoAddToHomeScreen(app: app) }, onCopyLaunchURL: { nekoCopyLaunchURL(app: app) }, onOpenMultitask: { Task { do { try await app.runApp(multitask: true) } catch { errorInfo = error.localizedDescription; errorShow = true } } }, onOpenDataFolder: { nekoOpenDataFolder(app: app) })
                             }
                         }
                     }
