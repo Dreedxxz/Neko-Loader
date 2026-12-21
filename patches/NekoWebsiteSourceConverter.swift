@@ -677,6 +677,7 @@ final class NekoWebsiteSourceConverter {
         var alternateJSONURLs: [URL] = []
         var looksLikeLogin = false
         var looksLikeCaptcha = false
+        var looksLikeAccountGate = false
         /// Non-.ipa download endpoints to HEAD-verify in async context
         /// (parseHTMLPage itself is synchronous).
         var pendingDownloadEndpoints: [(url: URL, anchorText: String, location: Int)] = []
@@ -732,9 +733,9 @@ final class NekoWebsiteSourceConverter {
                 throw NekoConverterError.needsBrowser(url, reason:
                     "This site shows a human check (captcha) before downloads. Neko Loader does not bypass captchas — open it in the built-in browser and complete the check there; tapped IPA downloads will be detected.")
             }
-            if landing.looksLikeLogin {
+            if landing.looksLikeLogin || landing.looksLikeAccountGate {
                 throw NekoConverterError.needsBrowser(url, reason:
-                    "This site seems to require login before showing downloads. Neko Loader does not use your login — open it in the built-in browser, sign in there, and tapped IPA downloads will be detected.")
+                    "This site keeps its downloads behind an account, so no installable repo JSON could be built from its public pages. Neko Loader does not log in or bypass account, VIP, or paywall gates. You can open the site in the built-in browser, sign in there yourself, and tapped IPA downloads will be detected.")
             }
             throw NekoConverterError.noAppsFound(url, detail:
                 "No public IPA download links were found on that page (\(pagesScanned) page(s) scanned). The downloads may be hidden behind buttons, login, or scripts. Open it in the built-in browser — tapped IPA downloads will be detected there.")
@@ -952,6 +953,7 @@ final class NekoWebsiteSourceConverter {
         let lowerHTML = html.lowercased()
         page.looksLikeCaptcha = Self.looksLikeCaptchaOrChallenge(html)
         page.looksLikeLogin = lowerHTML.contains("type=\"password\"") || lowerHTML.contains("type='password'")
+        page.looksLikeAccountGate = Self.looksLikeAccountGate(lowerHTML)
         return page
     }
 
@@ -1421,7 +1423,14 @@ final class NekoWebsiteSourceConverter {
             return host
         }
         let hostA = normalized(a), hostB = normalized(b)
-        return !hostA.isEmpty && hostA == hostB
+        guard !hostA.isEmpty, !hostB.isEmpty else { return false }
+        // Same site: identical host, or one is a subdomain of the
+        // other (catalogs often live on app.example.com while the
+        // pasted link is example.com). Sibling subdomains of a
+        // shared parent are NOT followed.
+        return hostA == hostB
+            || hostA.hasSuffix("." + hostB)
+            || hostB.hasSuffix("." + hostA)
     }
 
     static func isPrivateHost(_ host: String?) -> Bool {
@@ -1506,11 +1515,34 @@ final class NekoWebsiteSourceConverter {
     }
 
     static func looksLikeCaptchaOrChallenge(_ text: String) -> Bool {
+        // Strong challenge-page signals only. Bare "g-recaptcha" /
+        // "hcaptcha" / "turnstile" script tags also appear in the
+        // login/register forms of perfectly public catalog pages
+        // (verified on a forum-style catalog site), so they must not
+        // by themselves label a page as captcha-blocked.
         let lower = text.lowercased()
-        let markers = ["g-recaptcha", "hcaptcha", "cf-challenge", "challenge-platform",
-                       "turnstile", "verify you are human", "are you a robot",
-                       "checking your browser", "attention required", "just a moment"]
+        // Note: Cloudflare's challenge-platform script is embedded
+        // in ordinary 200 pages too (verified on public catalog
+        // sites), so it is not a marker either.
+        let markers = ["cf-challenge-form", "verify you are human", "are you a robot",
+                       "checking your browser", "attention required",
+                       "just a moment", "enable javascript and cookies to continue"]
         return markers.contains(where: { lower.contains($0) })
+    }
+
+    /// Downloads appear to sit behind an account/membership: sign-in
+    /// affordances plus download/install/membership wording, with no
+    /// public IPA links found. Used only to explain an empty result
+    /// honestly; never to attempt any login or bypass.
+    static func looksLikeAccountGate(_ lowerHTML: String) -> Bool {
+        let signIn = lowerHTML.contains("type=\"password\"")
+            || lowerHTML.contains("type='password'")
+            || lowerHTML.contains("sign in") || lowerHTML.contains("log in")
+            || lowerHTML.contains("login") || lowerHTML.contains("register")
+        let gated = lowerHTML.contains("download") || lowerHTML.contains("install")
+            || lowerHTML.contains("vip") || lowerHTML.contains("premium")
+            || lowerHTML.contains("member")
+        return signIn && gated
     }
 
     // MARK: HTML/text primitives (regex-based; tolerant, dependency-free)

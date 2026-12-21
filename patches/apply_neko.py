@@ -246,6 +246,21 @@ tp = root / tab
 tp.write_text(tp.read_text() + "\n" + theme)
 print("appended Neko own UI to", tab)
 
+# --- v1.7 direct-launch cover: begin cover in dispatchURL (earliest
+# SwiftUI point, before deepLink renders My Apps), finish when the
+# launch attempt returns (success: guest takes over; failure: cover
+# dismisses and the existing error alert shows). ---
+patch(tab,
+      "        sharedModel.deepLink = url",
+      """        if url.host?.lowercased() == "livecontainer-launch" {
+            Task { @MainActor in NekoDirectLaunchModel.shared.begin(url: url) }
+        }
+        sharedModel.deepLink = url""")
+patch(app_list,
+      "    func launchAppWithBundleId(bundleId : String, container : String?, urlStr: String? = nil, forceJIT: Bool? = nil) async {",
+      """    func launchAppWithBundleId(bundleId : String, container : String?, urlStr: String? = nil, forceJIT: Bool? = nil) async {
+        defer { Task { @MainActor in NekoDirectLaunchModel.shared.finish() } }""")
+
 # Guardian tab identifier
 patch("LiveContainerSwiftUI/Utilities/Shared.swift",
       "    case settings\n}",
@@ -401,7 +416,8 @@ patch(app_list,
 patch(sources,
       "    @State private var isManagingSources = false",
       """    @State private var isManagingSources = false
-    @State private var nekoCategory = "All\"""")
+    @State private var nekoCategory = "All"
+    @State private var showWebsiteToJSON = false""")
 regex_patch(sources,
     r"            Group \{.*?            \}\n            \.navigationTitle\(\"lc\.tabView\.sources\"\.loc\)\n            \.toolbar \{.*?\n            \}\n        \}",
     """            ScrollView {
@@ -409,11 +425,12 @@ regex_patch(sources,
                     NekoSourcesHeader(query: $searchContext.query, category: $nekoCategory) {
                         isManagingSources = true
                     }
+                    NekoWebsiteToJSONCard { showWebsiteToJSON = true }
                     if viewModel.sources.isEmpty {
                         VStack(spacing: 12) {
                             Image(systemName: "link.badge.plus")
                                 .font(.system(size: 48)).foregroundStyle(NekoTheme.ink.opacity(0.45))
-                            Text("No sources yet. Tap Add Website and paste an IPA website or source URL; Neko Loader converts it into a native catalog.")
+                            Text("No sources yet. Tap Convert Website above and paste an IPA website (a bare domain like iosgods.com works) or a source URL; Neko Loader converts it into a native catalog. Manage Sources adds/removes source URLs directly.")
                                 .foregroundStyle(NekoTheme.ink.opacity(0.65))
                                 .multilineTextAlignment(.center)
                         }
@@ -440,6 +457,11 @@ regex_patch(sources,
             }
             .background(NekoGlassBackground())
             .navigationBarHidden(true)
+            .sheet(isPresented: $showWebsiteToJSON) {
+                NekoWebsiteToJSONSheet { rawValue in
+                    await nekoConvertWebsite(rawValue)
+                }
+            }
         }""")
 # Catalog flattening + category filter helper
 patch(sources,
@@ -468,6 +490,51 @@ patch(sources,
     }
 
     private var isFiltering: Bool {""")
+# Website-to-JSON conversion: validate with the converter first so an
+# account-gated/empty site shows an honest message in the sheet and is
+# NOT added as a broken source; only then reuse addSource persistence.
+patch(sources,
+      "    @MainActor\n    private func handleAddSource(_ rawValue: String) async -> Bool {",
+      """    @MainActor
+    private func nekoConvertWebsite(_ rawValue: String) async -> String? {
+        let url: URL
+        do {
+            url = try NekoWebsiteSourceConverter.normalizeInput(rawValue)
+        } catch {
+            return error.localizedDescription
+        }
+        do {
+            let result = try await NekoWebsiteSourceConverter().convert(url: url)
+            guard result.appCount > 0 else {
+                return "This site keeps its downloads behind an account, so no installable repo JSON could be built from its public pages."
+            }
+        } catch {
+            return error.localizedDescription
+        }
+        if let error = await viewModel.addSource(from: url.absoluteString) {
+            return error
+        }
+        if let item = viewModel.sources.first(where: { $0.url == url }),
+           let itemError = item.error {
+            return itemError
+        }
+        return nil
+    }
+
+    @MainActor
+    private func handleAddSource(_ rawValue: String) async -> Bool {""")
+
+# Manage Sources sheet: website conversion mentioned, placeholder fixed
+patch(sources,
+      '                        TextField("https://example.com/source.json", text: $manualSourceValue)',
+      """                        Text("Paste an IPA website (a bare domain works), a direct .ipa link, a GitHub repo, or an AltStore/SideStore source URL. Websites are converted into a native catalog; account/captcha/paywall sites are never bypassed.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        TextField("https://example.com", text: $manualSourceValue)""")
+patch(sources,
+      '            .navigationTitle("lc.sources.addSource".loc)',
+      '            .navigationTitle("Manage Sources")')
+
 # Drop upstream searchable bar (own search field is in the header)
 patch(sources,
       "        .searchable(text: $searchContext.query, placement: .navigationBarDrawer(displayMode: .always))\n",

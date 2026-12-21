@@ -38,8 +38,14 @@ LiveContainer, SideStore, or LocalDevVPN projects.
   direct link.
 - **Sources (JSON catalogs)** — add AltStore/SideStore-format source JSON
   URLs, browse the catalog, search, and install or update apps from it.
-- **Website sources** — paste a public IPA website URL in Sources and Neko
-  Loader converts it into a native catalog when possible. It detects source
+- **Website to JSON** — tap **Convert Website** on the Website to JSON
+  card in Sources, paste a public IPA website (a bare domain like
+  `iosgods.com` works), direct .ipa link, GitHub repo, or source URL,
+  then **Convert & Add**; Neko Loader converts it into a native catalog
+  when possible. Sites that keep downloads behind an account, VIP,
+  captcha, or paywall (tested: iOSGods, iosBoom, TryPlus) cannot be
+  converted from their public pages and show a clear message instead
+  of an empty source. Nothing is bypassed. It detects source
   JSON, direct `.ipa` links, RSS/API/sitemap feeds, GitHub releases, and
   public HTML catalog/download links, then refreshes by re-scanning. Sites
   behind login, captcha, paywalls, or JavaScript-only catalogs cannot be
@@ -50,6 +56,9 @@ LiveContainer, SideStore, or LocalDevVPN projects.
   tapping it opens that app directly. You can also add any installed app
   later from **My Apps > three dots > Add to Home Screen** (or long-press
   the card), and copy its direct-launch link with **Copy Launch URL**.
+  Tapping a Home Screen icon shows only a brief opening screen while
+  the guest app launches — no My Apps UI flash (the host still runs
+  underneath, since guest apps live inside Neko Loader).
   iOS asks for one **Add**/profile confirmation per shortcut; silent
   pinning is not possible on iOS.
 - **Liquid Glass design** — light iridescent glass with cyan/violet/pink

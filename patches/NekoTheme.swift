@@ -497,7 +497,7 @@ struct NekoSourcesHeader: View {
                 }
                 Spacer()
                 NekoPill(title: "JSON Source Connected", icon: "checkmark.circle.fill")
-                NekoGradientButton(title: "Add Website", icon: "plus", action: onAddWebsite)
+                NekoGradientButton(title: "Manage Sources", icon: "list.bullet", action: onAddWebsite)
             }
             NekoSearchField(query: $query, placeholder: "Search apps")
             ScrollView(.horizontal, showsIndicators: false) {
@@ -571,6 +571,234 @@ struct NekoSourceCard: View {
     }
 }
 
+
+
+// MARK: - Website to JSON (visible Sources entry, v1.7)
+// The converter used to be a hidden fallback behind Add Website, so
+// there was no visible Website-to-JSON setting. This card + sheet is
+// the front door: paste a site, convert, catalog appears in Sources.
+// Account/captcha/paywall sites are never bypassed; the sheet shows
+// the converter's honest error instead of adding a broken source.
+
+struct NekoWebsiteToJSONCard: View {
+    let onConvert: () -> Void
+    var body: some View {
+        HStack(spacing: 16) {
+            Image(systemName: "arrow.triangle.2.circlepath")
+                .font(.system(size: 26, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: 58, height: 58)
+                .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(NekoTheme.gradient))
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Website to JSON").font(NekoTheme.dot(22)).foregroundStyle(NekoTheme.ink)
+                Text("Paste an IPA website, direct .ipa link, GitHub repo, or source URL — Neko Loader converts it into a native catalog.")
+                    .font(.subheadline).foregroundStyle(NekoTheme.ink.opacity(0.65))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            NekoGradientButton(title: "Convert Website", icon: "link.badge.plus", action: onConvert)
+        }
+        .padding(18).nekoGlassCard(cornerRadius: 20)
+        .contentShape(Rectangle())
+        .onTapGesture { onConvert() }
+        .accessibilityLabel("Website to JSON: convert a website into a source catalog")
+    }
+}
+
+struct NekoWebsiteToJSONSheet: View {
+    /// Returns nil on success, or an honest error message to show.
+    let onConvert: (String) async -> String?
+    @Environment(\.dismiss) private var dismiss
+    @State private var urlText = ""
+    @State private var isConverting = false
+    @State private var errorMessage: String?
+    @State private var didSucceed = false
+
+    var body: some View {
+        NavigationView {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 14) {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.system(size: 26, weight: .semibold)).foregroundStyle(.white)
+                            .frame(width: 58, height: 58)
+                            .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .fill(NekoTheme.gradient))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Website to JSON").font(NekoTheme.dot(26)).foregroundStyle(NekoTheme.ink)
+                            Text("Turn a website into a repo catalog")
+                                .font(.subheadline).foregroundStyle(NekoTheme.ink.opacity(0.65))
+                        }
+                        Spacer()
+                    }
+                    Text("Paste an IPA library website (for example iosgods.com, iosboom.com, or tryipa.com), a direct .ipa link, a GitHub repo, or an AltStore/SideStore source URL. A bare domain works too, no https:// needed. Neko Loader scans its public pages and builds a native catalog in Sources.")
+                        .font(.subheadline).foregroundStyle(NekoTheme.ink.opacity(0.75))
+                    Text("Sites that keep downloads behind an account, VIP, captcha, or paywall cannot be converted and are never bypassed — you will see a clear message instead of an empty source.")
+                        .font(.footnote).foregroundStyle(NekoTheme.ink.opacity(0.6))
+
+                    HStack(spacing: 10) {
+                        TextField("https://example.com", text: $urlText)
+                            .textContentType(.URL).keyboardType(.URL)
+                            .autocapitalization(.none).autocorrectionDisabled()
+                            .foregroundStyle(NekoTheme.ink)
+                            .padding(.horizontal, 16).padding(.vertical, 14)
+                            .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .fill(Color.white.opacity(0.55)))
+                            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .stroke(NekoTheme.cardStroke, lineWidth: 1))
+                        Button {
+                            if let pasted = UIPasteboard.general.string {
+                                urlText = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
+                            }
+                        } label: {
+                            Label("Paste", systemImage: "doc.on.clipboard.fill")
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(NekoTheme.ink)
+                                .padding(.horizontal, 16).padding(.vertical, 14)
+                                .background(Capsule().fill(Color.white.opacity(0.55)))
+                                .overlay(Capsule().stroke(NekoTheme.cardStroke, lineWidth: 1))
+                        }.buttonStyle(.plain)
+                    }
+
+                    if didSucceed {
+                        Label("Converted and added to Sources. The catalog is now in your Sources list.",
+                              systemImage: "checkmark.circle.fill")
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(.green)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if let errorMessage {
+                        Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                            .font(.subheadline).foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Button {
+                        convert()
+                    } label: {
+                        HStack(spacing: 10) {
+                            if isConverting { ProgressView().tint(.white) }
+                            Text(isConverting ? "Converting…" : "Convert & Add")
+                                .font(NekoTheme.dot(19))
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity).padding(.vertical, 16)
+                        .background(Capsule().fill(NekoTheme.gradient))
+                        .overlay(Capsule().stroke(Color.white.opacity(0.6), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isConverting || urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .opacity(urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.55 : 1)
+
+                    if didSucceed {
+                        Button("Done") { dismiss() }
+                            .font(.headline).foregroundStyle(NekoTheme.violet)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+                .padding(22)
+            }
+            .background(NekoGlassBackground())
+            .navigationTitle("Website to JSON")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
+            }
+        }
+        .navigationViewStyle(StackNavigationViewStyle())
+    }
+
+    private func convert() {
+        let raw = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty, !isConverting else { return }
+        isConverting = true
+        errorMessage = nil
+        didSucceed = false
+        Task {
+            let error = await onConvert(raw)
+            isConverting = false
+            if let error {
+                errorMessage = error
+            } else {
+                didSucceed = true
+            }
+        }
+    }
+}
+
+// MARK: - Direct-launch cover (Home Screen icon -> guest app, v1.7)
+// Guest apps run inside this host process, so iOS must open Neko
+// Loader to execute a Home Screen shortcut; that cannot be removed.
+// What this removes is the visible Neko Loader UI: a launch cover
+// (guest icon + Opening…) replaces My Apps/sidebar while the guest
+// launches automatically, with no extra tap. On failure the cover
+// dismisses and the existing error shows in My Apps.
+
+@MainActor
+final class NekoDirectLaunchModel: ObservableObject {
+    static let shared = NekoDirectLaunchModel()
+    @Published var isCovering = false
+    @Published var appName = ""
+    @Published var icon: UIImage?
+    private var timeoutWork: DispatchWorkItem?
+
+    func begin(url: URL) {
+        guard url.host?.lowercased() == "livecontainer-launch" else { return }
+        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        let bundleName = components?.queryItems?
+            .first(where: { $0.name == "bundle-name" })?.value
+        guard let bundleName, bundleName != "ui" else { return }
+        let model = DataManager.shared.model
+        let app = (model.apps + model.hiddenApps)
+            .first(where: { $0.appInfo.relativeBundlePath == bundleName })
+        appName = app?.displayName ?? "app"
+        icon = app?.appInfo.iconIsDarkIcon(false)
+        isCovering = true
+        timeoutWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            Task { @MainActor in self?.finish() }
+        }
+        timeoutWork = work
+        // Safety: never trap the user on the cover if launch stalls.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 45, execute: work)
+    }
+
+    func finish() {
+        timeoutWork?.cancel()
+        timeoutWork = nil
+        isCovering = false
+    }
+}
+
+struct NekoDirectLaunchCover: View {
+    @ObservedObject private var launch = NekoDirectLaunchModel.shared
+    var body: some View {
+        ZStack {
+            NekoGlassBackground()
+            VStack(spacing: 18) {
+                if let icon = launch.icon {
+                    Image(uiImage: icon).resizable().scaledToFill()
+                        .frame(width: 104, height: 104)
+                        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous)
+                            .stroke(Color.white.opacity(0.7), lineWidth: 1))
+                        .shadow(color: Color.black.opacity(0.2), radius: 12, y: 6)
+                } else {
+                    NekoLogo(size: 104)
+                }
+                Text("Opening \(launch.appName)…")
+                    .font(NekoTheme.dot(26)).foregroundStyle(NekoTheme.ink)
+                    .multilineTextAlignment(.center)
+                ProgressView().tint(NekoTheme.violet)
+                Button("Back to Neko Loader") { launch.finish() }
+                    .font(.footnote.weight(.semibold)).foregroundStyle(NekoTheme.violet)
+                    .padding(.top, 10)
+            }
+            .padding(28)
+        }
+        .ignoresSafeArea()
+        .accessibilityLabel("Opening \(launch.appName)")
+    }
+}
 
 // MARK: - Cached remote icons (Sources lag fix)
 // AsyncImage re-downloads/decodes on every mount; this cache keeps
@@ -1003,6 +1231,7 @@ struct NekoShellView<Content: View>: View {
     @State private var visited: Set<LCTabIdentifier> = [.apps]
     @State private var showProfile = false
     @ObservedObject private var refresh = NekoRefreshModel.shared
+    @ObservedObject private var directLaunch = NekoDirectLaunchModel.shared
 
     private var tabs: [(LCTabIdentifier, String, String)] {
         var result: [(LCTabIdentifier, String, String)] = [(.apps, "My Apps", "square.grid.2x2.fill")]
@@ -1028,9 +1257,18 @@ struct NekoShellView<Content: View>: View {
             }
         }
         .background(NekoGlassBackground())
+        .overlay {
+            if directLaunch.isCovering {
+                NekoDirectLaunchCover()
+                    .transition(.opacity)
+                    .zIndex(10)
+            }
+        }
         .onChange(of: selectedTab) { tab in visited.insert(tab) }
         .onOpenURL { url in
-            if url.host == "neko-refresh" {
+            if url.host == "livecontainer-launch" {
+                directLaunch.begin(url: url)
+            } else if url.host == "neko-refresh" {
                 selectedTab = .guardian
                 NekoAutoRefreshModel.shared.addLog("Shortcut trigger received; refreshing")
                 NekoAutoRefreshModel.shared.runRefresh(retry: true)
