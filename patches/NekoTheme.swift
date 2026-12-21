@@ -189,18 +189,15 @@ final class NekoRefreshModel: ObservableObject {
 
 
 // MARK: - Guardian automation center (honest iOS limits)
-// Fully automatic inside the app: Wi-Fi detection (NWPathMonitor),
-// due check on launch/foreground, LocalDevVPN connect via its
-// localdevvpn://enable URL scheme with callback to
-// livecontainer://, then direct in-app RefreshAllAppsIntent,
-// result log + local notification, one retry.
-// NOT possible for a free-signed app alone: connecting another
-// app's VPN or running daily while closed. BGAppRefreshTask is
-// registered as a best-effort attempt only; iOS decides if/when
-// it runs. True unattended daily/Wi-Fi refresh needs the one-time
-// Shortcuts automation guided in the Guardian screen, because
-// Shortcuts can run LocalDevVPN's background App Intent and
-// SideStore's Refresh All Apps intent on a trigger.
+// v1.7: LocalDevVPN no longer opens automatically when Neko Loader
+// launches, returns to the foreground, or Wi-Fi connects (device
+// request: the daily Shortcuts automation already handles refresh,
+// and being yanked into LocalDevVPN on open was unwanted). This
+// model only reports status (Wi-Fi, due/expiry, log) and runs
+// refresh when explicitly asked: the manual Guardian buttons, or
+// the livecontainer://neko-refresh URL the Shortcuts automation
+// calls. The only localdevvpn:// open left is the manual
+// "Connect LocalDevVPN + Refresh" button tap.
 
 @MainActor
 final class NekoAutoRefreshModel: ObservableObject {
@@ -210,7 +207,6 @@ final class NekoAutoRefreshModel: ObservableObject {
     private let monitor = NWPathMonitor()
     private var started = false
 
-    var enabled: Bool { UserDefaults.standard.object(forKey: "NekoGuardianEnabled") as? Bool ?? true }
     var scheduleHour: Int { UserDefaults.standard.object(forKey: "NekoGuardianHour") as? Int ?? 3 }
     var lastRefresh: Date? { UserDefaults.standard.object(forKey: "NekoLastRefresh") as? Date }
     var isDue: Bool {
@@ -222,17 +218,17 @@ final class NekoAutoRefreshModel: ObservableObject {
         guard !started else { return }
         started = true
         log = UserDefaults.standard.stringArray(forKey: "NekoGuardianLog") ?? []
+        // Status only: never auto-open LocalDevVPN or auto-refresh
+        // on launch/foreground/Wi-Fi (v1.7). Clear any stale manual
+        // pending flag left by an older version.
+        UserDefaults.standard.set(false, forKey: "NekoPendingVPNRefresh")
         monitor.pathUpdateHandler = { [weak self] path in
             let wifi = path.status == .satisfied && path.usesInterfaceType(.wifi)
             Task { @MainActor in
-                let was = self?.wifiConnected ?? false
                 self?.wifiConnected = wifi
-                if wifi && !was { self?.autoCheck(reason: "Wi-Fi connected") }
             }
         }
         monitor.start(queue: DispatchQueue(label: "neko.wifi"))
-        registerBackgroundTask()
-        autoCheck(reason: "App opened")
     }
 
     func addLog(_ entry: String) {
@@ -242,22 +238,13 @@ final class NekoAutoRefreshModel: ObservableObject {
         UserDefaults.standard.set(log, forKey: "NekoGuardianLog")
     }
 
-    /// Due + Wi-Fi + enabled: connect LocalDevVPN via URL scheme;
-    /// its callback returns here, then foreground check refreshes.
-    func autoCheck(reason: String) {
-        guard enabled, wifiConnected, isDue, !NekoRefreshModel.shared.isRefreshing else { return }
-        if UserDefaults.standard.bool(forKey: "NekoPendingVPNRefresh") {
-            UserDefaults.standard.set(false, forKey: "NekoPendingVPNRefresh")
-            addLog("\(reason): LocalDevVPN connected, refreshing")
-            runRefresh(retry: true)
-        } else {
-            addLog("\(reason): refresh due, connecting LocalDevVPN")
-            connectVPNAndRefresh()
-        }
-    }
-
+    /// Manual only (Guardian button tap): open LocalDevVPN, then
+    /// refresh when its callback returns here, or after a short
+    /// wait if the user switches back manually. Never called
+    /// automatically on launch/foreground/Wi-Fi.
     func connectVPNAndRefresh() {
         UserDefaults.standard.set(true, forKey: "NekoPendingVPNRefresh")
+        addLog("Manual: connecting LocalDevVPN, then refreshing")
         if let url = URL(string: "localdevvpn://enable?scheme=livecontainer") {
             UIApplication.shared.open(url) { opened in
                 Task { @MainActor in
@@ -268,6 +255,24 @@ final class NekoAutoRefreshModel: ObservableObject {
                 }
             }
         }
+        Task {
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            if UserDefaults.standard.bool(forKey: "NekoPendingVPNRefresh") {
+                UserDefaults.standard.set(false, forKey: "NekoPendingVPNRefresh")
+                addLog("Manual: LocalDevVPN step done, refreshing")
+                runRefresh(retry: true)
+            }
+        }
+    }
+
+    /// LocalDevVPN callback after the manual button: consume the
+    /// pending flag once and refresh. Returns true if consumed.
+    func handleManualVPNReturn() -> Bool {
+        guard UserDefaults.standard.bool(forKey: "NekoPendingVPNRefresh") else { return false }
+        UserDefaults.standard.set(false, forKey: "NekoPendingVPNRefresh")
+        addLog("Manual: returned from LocalDevVPN, refreshing")
+        runRefresh(retry: true)
+        return true
     }
 
     func runRefresh(retry: Bool) {
@@ -303,21 +308,6 @@ final class NekoAutoRefreshModel: ObservableObject {
         }
     }
 
-    func registerBackgroundTask() {
-        BGTaskScheduler.shared.register(
-            forTaskWithIdentifier: "com.kdt.livecontainer.neko-refresh", using: nil) { task in
-            // Best effort only: iOS may never run this for a
-            // free-signed app, and it cannot connect LocalDevVPN.
-            Task { @MainActor in
-                NekoAutoRefreshModel.shared.addLog("Background wake received (best effort)")
-                NekoAutoRefreshModel.shared.autoCheck(reason: "Background wake")
-            }
-            task.setTaskCompleted(success: true)
-        }
-        let request = BGAppRefreshTaskRequest(identifier: "com.kdt.livecontainer.neko-refresh")
-        request.earliestBeginDate = Date(timeIntervalSinceNow: 6 * 3600)
-        try? BGTaskScheduler.shared.submit(request)
-    }
 }
 
 // MARK: - My Apps (preview: title row, search, centered cards)
@@ -609,7 +599,6 @@ struct NekoRemoteIcon: View {
 // MARK: - Auto-Refresh Guardian (preview layout)
 
 struct NekoGuardianView: View {
-    @AppStorage("NekoGuardianEnabled") private var guardianEnabled = true
     @AppStorage("NekoAutoAddToHomeScreen") private var autoAddToHomeScreen = true
     @ObservedObject private var refresh = NekoRefreshModel.shared
     @ObservedObject private var auto = NekoAutoRefreshModel.shared
@@ -635,11 +624,10 @@ struct NekoGuardianView: View {
                         NekoLogo(size: 84)
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Auto-Refresh Guardian").font(NekoTheme.dot(24)).foregroundStyle(NekoTheme.ink)
-                            Text("Automatically keep apps signed in")
+                            Text("Refresh via Shortcuts automation or manually")
                                 .font(.subheadline).foregroundStyle(NekoTheme.ink.opacity(0.65))
                         }
                         Spacer()
-                        Toggle("", isOn: $guardianEnabled).labelsHidden().tint(NekoTheme.accent)
                     }
                     HStack(spacing: 12) {
                         HStack(spacing: 10) {
@@ -680,7 +668,7 @@ struct NekoGuardianView: View {
                             }
                         }.pickerStyle(.menu).tint(NekoTheme.violet)
                     }
-                    Text("Automatic in this app: when Neko Loader is opened or Wi-Fi connects while it is active and a refresh is due, Guardian connects LocalDevVPN and refreshes by itself, then logs and notifies the result. iOS does not let a free-signed app connect another VPN or run every day while closed, so for fully unattended refresh create the one-time Shortcuts automation below.")
+                    Text("LocalDevVPN no longer opens automatically when Neko Loader launches. Daily refresh runs through your Shortcuts automation below, which connects LocalDevVPN itself, or manually with the buttons here. The schedule above is the time to set in that Shortcuts automation; iOS does not let a free-signed app run it by itself while closed.")
                         .font(.footnote).foregroundStyle(NekoTheme.ink.opacity(0.65))
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button { auto.connectVPNAndRefresh() } label: {
@@ -1034,6 +1022,10 @@ struct NekoShellView<Content: View>: View {
                 selectedTab = .guardian
                 NekoAutoRefreshModel.shared.addLog("Shortcut trigger received; refreshing")
                 NekoAutoRefreshModel.shared.runRefresh(retry: true)
+            } else {
+                // Callback return from the manual Connect LocalDevVPN
+                // button only; no-op unless that button set pending.
+                _ = NekoAutoRefreshModel.shared.handleManualVPNReturn()
             }
         }
         .onAppear {

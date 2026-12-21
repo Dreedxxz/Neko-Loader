@@ -120,10 +120,12 @@ Neko Loader keeps the upstream bundle ID, so installing it over an existing
 LiveContainer with the same Apple ID/team is an in-place upgrade that
 preserves guest apps and data. Do not delete the existing app first.
 
-Refresh path: connect Wi-Fi and LocalDevVPN, open Neko Loader, open the
-built-in SideStore, and tap Refresh All. For daily auto-refresh, create a
-Shortcuts automation that connects LocalDevVPN, waits, runs Refresh All
-Apps, then disconnects.
+Refresh path: connect Wi-Fi and LocalDevVPN, open Neko Loader, and tap
+Refresh Now in Guardian (or Connect LocalDevVPN + Refresh). LocalDevVPN
+no longer opens automatically when Neko Loader launches. For daily
+auto-refresh, create a Shortcuts automation that connects LocalDevVPN,
+waits, runs Refresh All Apps (or opens `livecontainer://neko-refresh`),
+then disconnects.
 
 ## Credits and license
 
