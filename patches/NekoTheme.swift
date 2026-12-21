@@ -347,24 +347,15 @@ struct NekoMyAppsHeader: View {
 struct NekoAppCard: View {
     @ObservedObject var app: LCAppModel
     let onOpen: () -> Void
+    var onUninstall: () -> Void = {}
     @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) private var darkModeIcon = false
+    @State private var showUninstallConfirm = false
+    @State private var uninstallError: String?
     var body: some View {
         VStack(spacing: 10) {
-            ZStack(alignment: .topTrailing) {
-                IconImageView(icon: app.appInfo.iconIsDarkIcon(darkModeIcon))
-                    .frame(width: 76, height: 76)
-                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                Menu {
-                    NavigationLink {
-                        LCAppSettingsView(model: app)
-                    } label: { Label("App Settings", systemImage: "gearshape") }
-                    Button { onOpen() } label: { Label("Open", systemImage: "play.fill") }
-                } label: {
-                    Image(systemName: "ellipsis.circle.fill")
-                        .foregroundStyle(NekoTheme.ink.opacity(0.45))
-                }
-                .offset(x: 34, y: -6)
-            }
+            IconImageView(icon: app.appInfo.iconIsDarkIcon(darkModeIcon))
+                .frame(width: 76, height: 76)
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             VStack(spacing: 2) {
                 Text(app.displayName)
                     .font(NekoTheme.dot(20)).foregroundStyle(NekoTheme.ink).lineLimit(1)
@@ -386,6 +377,74 @@ struct NekoAppCard: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 22).padding(.horizontal, 14)
         .nekoGlassCard()
+        .overlay(alignment: .topTrailing) {
+            Menu {
+                Button { onOpen() } label: {
+                    Label("Open", systemImage: "play.circle.fill")
+                }
+                NavigationLink {
+                    LCAppSettingsView(model: app)
+                } label: {
+                    Label("App Settings", systemImage: "gearshape.fill")
+                }
+                Divider()
+                if !app.uiIsShared {
+                    Button(role: .destructive) {
+                        showUninstallConfirm = true
+                    } label: {
+                        Label("Uninstall", systemImage: "trash.fill")
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(NekoTheme.ink)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(Color.white.opacity(0.85)))
+                    .overlay(Circle().stroke(NekoTheme.ink.opacity(0.25), lineWidth: 1))
+                    .shadow(color: Color.black.opacity(0.15), radius: 4, y: 2)
+                    .contentShape(Circle())
+            }
+            .tint(NekoTheme.ink)
+            .padding(10)
+            .accessibilityLabel("App options for \(app.displayName)")
+        }
+        .alert("Uninstall \(app.displayName)?", isPresented: $showUninstallConfirm) {
+            Button("Cancel", role: .cancel) {}
+            Button("Uninstall", role: .destructive) { uninstall() }
+        } message: {
+            Text("This deletes \(app.displayName) and its data from Neko Loader. Other apps are not affected.")
+        }
+        .alert("Uninstall failed", isPresented: Binding(
+            get: { uninstallError != nil },
+            set: { if !$0 { uninstallError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(uninstallError ?? "")
+        }
+    }
+
+    /// Same deletion path as upstream LCAppBanner uninstall():
+    /// remove the guest bundle, its data containers and keychain,
+    /// then drop the model from the My Apps grid.
+    private func uninstall() {
+        do {
+            guard let bundlePath = app.appInfo.bundlePath() else {
+                throw CocoaError(.fileNoSuchFile)
+            }
+            let fm = FileManager.default
+            let containers = app.appInfo.containers
+            try fm.removeItem(atPath: bundlePath)
+            for container in containers {
+                let dataUUID = container.folderName
+                try? fm.removeItem(at: LCPath.dataPath.appendingPathComponent(dataUUID))
+                LCUtils.removeAppKeychain(dataUUID: dataUUID)
+                DataManager.shared.model.appDataFolderNames.removeAll { $0 == dataUUID }
+            }
+            onUninstall()
+        } catch {
+            uninstallError = error.localizedDescription
+        }
     }
 }
 

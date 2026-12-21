@@ -291,7 +291,7 @@ regex_patch(app_list,
                     } else {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 16)], spacing: 16) {
                             ForEach(filteredApps, id: \\.self) { app in
-                                NekoAppCard(app: app) {
+                                NekoAppCard(app: app, onOpen: {
                                     Task {
                                         do { try await app.runApp() }
                                         catch {
@@ -299,7 +299,7 @@ regex_patch(app_list,
                                             errorShow = true
                                         }
                                     }
-                                }
+                                }, onUninstall: { removeApp(app: app) })
                             }
                         }
                     }
@@ -310,7 +310,7 @@ regex_patch(app_list,
                         }
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 16)], spacing: 16) {
                             ForEach(filteredHiddenApps, id: \\.self) { app in
-                                NekoAppCard(app: app) {
+                                NekoAppCard(app: app, onOpen: {
                                     Task {
                                         do { try await app.runApp() }
                                         catch {
@@ -318,7 +318,7 @@ regex_patch(app_list,
                                             errorShow = true
                                         }
                                     }
-                                }
+                                }, onUninstall: { removeApp(app: app) })
                             }
                         }
                     }
