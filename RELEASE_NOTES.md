@@ -2,7 +2,7 @@
 
 **Many apps. One loader.**
 
-Neko Loader v1.1.0 applies the Liquid Glass interior design: dark navy gradient with cyan/violet/pink glow, translucent glass cards across My Apps, Sources, Tweaks and Settings, a branded My Apps header with refresh status, an adaptive app-card grid, and an Auto-Refresh Guardian screen (Settings > Auto-Refresh Guardian) with status rows, Refresh Now, and the Home Screen icon toggle. Blur is kept light so it stays smooth on the iPad 9th generation.
+Neko Loader v1.2.0 is the full redesign following the design preview: a custom Neko shell replaces the upstream tab layout with a glass left sidebar (Neko logo, My Apps / Sources / Tweaks / Settings, storage meter) on iPad-width screens and a glass bottom bar on compact screens. My Apps shows big glass app cards with search and refresh status, Sources opens with a Website Catalog header and category chips (All, Games, Apps, Emulators, Utilities, Updates) above the catalog cards, and Settings includes the Auto-Refresh Guardian screen with status rows, Refresh Now, and the Home Screen icon toggle. The LiveContainer + SideStore engine underneath is unchanged, so guest apps, data, Sources conversion, Home Screen shortcuts and refresh keep working. Blur is kept light so it stays smooth on the iPad 9th generation.
 
 Neko Loader is an unofficial LiveContainer + SideStore fork by Dreedxxz, with the Liquid Glass Neko icon, direct-launch Home Screen shortcuts for guest apps, and Sources that can convert a public IPA website URL into a native catalog.
 

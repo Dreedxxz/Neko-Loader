@@ -224,7 +224,7 @@ patch(app_list,
       """                LazyVStack {
                     ForEach(filteredApps, id: \\.self) { app in""",
       """                NekoMyAppsHeader(appCount: filteredApps.count)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 340), spacing: 16)], spacing: 16) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 16)], spacing: 16) {
                     ForEach(filteredApps, id: \\.self) { app in""")
 patch(app_list,
       '            .coordinateSpace(name: "scroll")',
@@ -288,5 +288,60 @@ patch(settings,
       '            .navigationBarTitle("lc.tabView.settings".loc)',
       """            .nekoGlassBackground()
             .navigationBarTitle("lc.tabView.settings".loc)""")
+
+# --- v1.2 full redesign: custom Neko shell replaces upstream tab layout ---
+patch(tab,
+      """        TabView(selection: $sharedModel.selectedTab) {
+            if DataManager.shared.model.multiLCStatus != 2 {
+                LCSourcesView()
+                    .tabItem {
+                        Label("lc.tabView.sources".loc, systemImage: "books.vertical")
+                    }
+                    .tag(LCTabIdentifier.sources)
+            }
+            LCAppListView()
+                .tabItem {
+                    Label("lc.tabView.apps".loc, systemImage: "square.stack.3d.up.fill")
+                }
+                .tag(LCTabIdentifier.apps)
+            if DataManager.shared.model.multiLCStatus != 2 {
+                LCTweaksView()
+                    .tabItem{
+                        Label("lc.tabView.tweaks".loc, systemImage: "wrench.and.screwdriver")
+                    }
+                    .tag(LCTabIdentifier.tweaks)
+            }
+            
+            LCSettingsView()
+                .tabItem {
+                    Label("lc.tabView.settings".loc, systemImage: "gearshape.fill")
+                }
+                .tag(LCTabIdentifier.settings)
+        }""",
+      """        NekoShellView(
+            selectedTab: $sharedModel.selectedTab,
+            showSources: DataManager.shared.model.multiLCStatus != 2,
+            showTweaks: DataManager.shared.model.multiLCStatus != 2
+        ) { tab in
+            switch tab {
+            case .sources:
+                LCSourcesView()
+            case .apps:
+                LCAppListView()
+            case .tweaks:
+                LCTweaksView()
+            case .settings:
+                LCSettingsView()
+            }
+        }""")
+
+# Sources: preview catalog header + category chips above the source list
+patch(sources,
+      """                    ScrollView {
+                        LazyVStack(spacing: 16) {""",
+      """                    ScrollView {
+                        LazyVStack(spacing: 16) {
+                            NekoSourcesHeader(query: $searchContext.query)
+                                .padding(.horizontal)""")
 
 print("Neko Loader patches applied.")

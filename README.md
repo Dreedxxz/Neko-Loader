@@ -10,10 +10,10 @@
 <p align="center">
   <img alt="Platform" src="https://img.shields.io/badge/platform-iOS%20%7C%20iPadOS-blue">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-purple">
-  <img alt="Release" src="https://img.shields.io/badge/release-v1.1.0-green">
+  <img alt="Release" src="https://img.shields.io/badge/release-v1.2.0-green">
 </p>
 
-> **Status:** v1.1.0 — Liquid Glass interior design. The images below are
+> **Status:** v1.2.0 — full Liquid Glass redesign with glass sidebar shell. The images below are
 > design previews, not screenshots, and the final interface may differ.
 
 ## What is Neko Loader?

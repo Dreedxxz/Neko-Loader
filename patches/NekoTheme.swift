@@ -225,3 +225,241 @@ struct NekoGuardianView: View {
         .padding(.vertical, 10)
     }
 }
+
+// MARK: - Neko Loader v1.2 full redesign shell
+// Replaces the upstream top-tab layout with the preview layout: glass
+// left sidebar (logo, My Apps/Sources/Tweaks/Settings, storage) on
+// regular width, glass bottom bar on compact width. Existing upstream
+// screens are embedded unchanged so guest launch/install, Sources,
+// Tweaks and Settings behavior and data are preserved.
+
+struct NekoShellView<Content: View>: View {
+    @Binding var selectedTab: LCTabIdentifier
+    let showSources: Bool
+    let showTweaks: Bool
+    @ViewBuilder let content: (LCTabIdentifier) -> Content
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    private var tabs: [(LCTabIdentifier, String, String)] {
+        var result: [(LCTabIdentifier, String, String)] = []
+        result.append((.apps, "My Apps", "square.grid.2x2.fill"))
+        if showSources { result.append((.sources, "Sources", "books.vertical.fill")) }
+        if showTweaks { result.append((.tweaks, "Tweaks", "wrench.and.screwdriver.fill")) }
+        result.append((.settings, "Settings", "gearshape.fill"))
+        return result
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            if sizeClass == .regular && geo.size.width > 700 {
+                HStack(spacing: 0) {
+                    sidebar
+                        .frame(width: 248)
+                    content(selectedTab)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else {
+                VStack(spacing: 0) {
+                    content(selectedTab)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    bottomBar
+                }
+            }
+        }
+        .background(NekoGlassBackground())
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                pawLogo(size: 52)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Neko Loader")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                    Text("Liquid Glass")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.6))
+                }
+            }
+            .padding(.bottom, 18)
+
+            ForEach(tabs, id: \.0) { tab in
+                Button {
+                    selectedTab = tab.0
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: tab.2)
+                            .font(.system(size: 17, weight: .semibold))
+                            .frame(width: 26)
+                        Text(tab.1)
+                            .font(.body.weight(selectedTab == tab.0 ? .semibold : .regular))
+                        Spacer()
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .background(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(selectedTab == tab.0
+                                  ? AnyShapeStyle(LinearGradient(colors: [NekoTheme.violet.opacity(0.75), NekoTheme.pink.opacity(0.55)],
+                                                                 startPoint: .leading, endPoint: .trailing))
+                                  : AnyShapeStyle(Color.white.opacity(0.05)))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(Color.white.opacity(selectedTab == tab.0 ? 0.35 : 0.10), lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+
+            Spacer()
+            NekoStorageFooter()
+        }
+        .padding(18)
+        .background(Color.white.opacity(0.06))
+        .overlay(alignment: .trailing) {
+            Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1)
+        }
+    }
+
+    private var bottomBar: some View {
+        HStack(spacing: 6) {
+            ForEach(tabs, id: \.0) { tab in
+                Button {
+                    selectedTab = tab.0
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: tab.2)
+                            .font(.system(size: 19, weight: .semibold))
+                        Text(tab.1)
+                            .font(.caption2.weight(selectedTab == tab.0 ? .semibold : .regular))
+                    }
+                    .foregroundStyle(selectedTab == tab.0 ? .white : .white.opacity(0.6))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 9)
+                    .background(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(selectedTab == tab.0 ? Color.white.opacity(0.16) : Color.clear)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.ultraThinMaterial)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1)
+        }
+    }
+
+    private func pawLogo(size: CGFloat) -> some View {
+        Image(systemName: "pawprint.fill")
+            .font(.system(size: size * 0.5, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(
+                RoundedRectangle(cornerRadius: size * 0.32, style: .continuous)
+                    .fill(LinearGradient(colors: [NekoTheme.violet, NekoTheme.pink, NekoTheme.accent],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: size * 0.32, style: .continuous)
+                    .stroke(Color.white.opacity(0.35), lineWidth: 1)
+            )
+    }
+}
+
+struct NekoStorageFooter: View {
+    var body: some View {
+        let (used, total) = storageInfo()
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Storage")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.75))
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.14))
+                    Capsule()
+                        .fill(LinearGradient(colors: [NekoTheme.accent, NekoTheme.violet, NekoTheme.pink],
+                                             startPoint: .leading, endPoint: .trailing))
+                        .frame(width: total > 0 ? geo.size.width * CGFloat(used) / CGFloat(total) : 0)
+                }
+            }
+            .frame(height: 6)
+            Text("\(format(used)) of \(format(total))")
+                .font(.caption2)
+                .foregroundStyle(.white.opacity(0.55))
+        }
+        .padding(14)
+        .nekoGlassCard(cornerRadius: 18)
+    }
+
+    private func storageInfo() -> (Int64, Int64) {
+        guard let attrs = try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory()),
+              let total = attrs[.systemSize] as? NSNumber,
+              let free = attrs[.systemFreeSize] as? NSNumber else { return (0, 0) }
+        return (total.int64Value - free.int64Value, total.int64Value)
+    }
+
+    private func format(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+}
+
+/// Sources catalog header with category chips (preview layout). Chips
+/// drive the existing search field, so filtering stays real.
+struct NekoSourcesHeader: View {
+    @Binding var query: String
+    private let categories = ["All", "Games", "Apps", "Emulators", "Utilities", "Updates"]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Website Catalog")
+                        .font(.title3.bold())
+                        .foregroundStyle(.white)
+                    Text("Paste a website or source URL with Add Source; Neko Loader converts it into a native catalog.")
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.65))
+                }
+                Spacer()
+                Label("JSON Source Connected", systemImage: "checkmark.circle.fill")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(Capsule().fill(Color.green.opacity(0.35)))
+                    .overlay(Capsule().stroke(Color.white.opacity(0.25), lineWidth: 1))
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(categories, id: \.self) { category in
+                        let selected = (category == "All" && query.isEmpty) || query == category
+                        Button {
+                            query = category == "All" ? "" : category
+                        } label: {
+                            Text(category)
+                                .font(.subheadline.weight(selected ? .semibold : .regular))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 8)
+                                .background(
+                                    Capsule().fill(selected
+                                                   ? AnyShapeStyle(LinearGradient(colors: [NekoTheme.pink, NekoTheme.violet],
+                                                                                  startPoint: .leading, endPoint: .trailing))
+                                                   : AnyShapeStyle(Color.white.opacity(0.10)))
+                                )
+                                .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .nekoGlassCard()
+    }
+}
