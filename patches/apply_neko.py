@@ -449,7 +449,7 @@ print("added NekoLogo image asset")
 
 # Import the embedded SideStoreSupport framework so Refresh can run
 # in-app via RefreshAllAppsIntent instead of opening SideStore UI.
-patch(tab, "import SwiftUI", "import SwiftUI\nimport SideStoreSupport")
+patch(tab, "import SwiftUI", "import SwiftUI\nimport SideStoreSupport\nimport Network\nimport BackgroundTasks\nimport UserNotifications")
 
 # Link SideStoreSupport into the LiveContainerSwiftUI target
 # (it was embedded only). Add a Frameworks build file + phase entry.
@@ -496,6 +496,9 @@ if _font_build not in _pt2:
         1)
     _pbx2.write_text(_pt2)
     print("added Doto.ttf resource entry")
+patch("LiveContainer/Info.plist",
+      "<key>CFBundleDisplayName</key>",
+      "<key>BGTaskSchedulerPermittedIdentifiers</key>\n\t<array>\n\t\t<string>com.kdt.livecontainer.neko-refresh</string>\n\t</array>\n\t<key>CFBundleDisplayName</key>")
 print("added Doto font")
 
 print("Neko Loader patches applied.")
