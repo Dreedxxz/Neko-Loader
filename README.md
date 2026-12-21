@@ -10,11 +10,12 @@
 <p align="center">
   <img alt="Platform" src="https://img.shields.io/badge/platform-iOS%20%7C%20iPadOS-blue">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-purple">
-  <img alt="Release" src="https://img.shields.io/badge/release-v1.6.0-green">
+  <img alt="Release" src="https://img.shields.io/badge/release-v1.7.0-green">
 </p>
 
-> **Status:** v1.6.0 — preview-matched Liquid Glass UI with the real Neko logo, in-app refresh, and
-> lag fixes for the iPad 9th generation. The images below are design previews, not screenshots.
+> **Status:** v1.7.0 — preview-matched Liquid Glass UI with the real Neko logo, in-app refresh,
+> and a fixed My Apps menu (App Settings, Add to Home Screen, Copy Launch URL) for the iPad 9th
+> generation. The images below are design previews, not screenshots.
 
 ## What is Neko Loader?
 
@@ -46,8 +47,11 @@ LiveContainer, SideStore, or LocalDevVPN projects.
   bypassed.
 - **Home Screen shortcuts** — after a guest app installs, Neko Loader
   automatically offers to add its real icon and name to the Home Screen;
-  tapping it opens that app directly. iOS asks for one **Add**/profile
-  confirmation per shortcut; silent pinning is not possible on iOS.
+  tapping it opens that app directly. You can also add any installed app
+  later from **My Apps > three dots > Add to Home Screen** (or long-press
+  the card), and copy its direct-launch link with **Copy Launch URL**.
+  iOS asks for one **Add**/profile confirmation per shortcut; silent
+  pinning is not possible on iOS.
 - **Liquid Glass design** — light iridescent glass with cyan/violet/pink
   glow matching the design preview: glass sidebar with the Neko Loader logo,
   centered app and catalog cards, an Auto-Refresh Guardian screen, and

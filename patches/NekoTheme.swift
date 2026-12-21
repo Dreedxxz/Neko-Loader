@@ -1,4 +1,4 @@
-// MARK: - Neko Loader own UI (v1.5, preview-matched)
+// MARK: - Neko Loader own UI (v1.7, preview-matched)
 // Layout follows the approved preview screen by screen: light
 // iridescent glass background with cyan/violet/pink glow, narrow
 // glass sidebar with the real Neko Loader logo, centered app cards.
@@ -348,9 +348,47 @@ struct NekoAppCard: View {
     @ObservedObject var app: LCAppModel
     let onOpen: () -> Void
     var onUninstall: () -> Void = {}
+    // v1.7: every menu item is a Button wired to LCAppListView's
+    // upstream paths. A NavigationLink inside a SwiftUI Menu is not
+    // reliably tappable on iOS (v1.6 device report: App Settings in
+    // the three-dot menu did nothing), so settings/home-screen/copy
+    // are callbacks, never links inside the menu.
+    var onOpenSettings: () -> Void = {}
+    var onAddToHomeScreen: () -> Void = {}
+    var onCopyLaunchURL: () -> Bool = { false }
     @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) private var darkModeIcon = false
     @State private var showUninstallConfirm = false
     @State private var uninstallError: String?
+    @State private var showLaunchURLCopied = false
+
+    /// Shared by the three-dot Menu and the long-press context menu
+    /// (upstream LCAppBanner long-press parity). Flat items on
+    /// purpose: tappability beats nested submenus.
+    @ViewBuilder
+    private func appMenuItems() -> some View {
+        Button { onOpen() } label: {
+            Label("Open", systemImage: "play.circle.fill")
+        }
+        Button { onOpenSettings() } label: {
+            Label("App Settings", systemImage: "gearshape.fill")
+        }
+        Button { onAddToHomeScreen() } label: {
+            Label("Add to Home Screen", systemImage: "plus.app")
+        }
+        Button {
+            if onCopyLaunchURL() { showLaunchURLCopied = true }
+        } label: {
+            Label("Copy Launch URL", systemImage: "link")
+        }
+        Divider()
+        if !app.uiIsShared {
+            Button(role: .destructive) {
+                showUninstallConfirm = true
+            } label: {
+                Label("Uninstall", systemImage: "trash.fill")
+            }
+        }
+    }
     var body: some View {
         VStack(spacing: 10) {
             IconImageView(icon: app.appInfo.iconIsDarkIcon(darkModeIcon))
@@ -379,22 +417,7 @@ struct NekoAppCard: View {
         .nekoGlassCard()
         .overlay(alignment: .topTrailing) {
             Menu {
-                Button { onOpen() } label: {
-                    Label("Open", systemImage: "play.circle.fill")
-                }
-                NavigationLink {
-                    LCAppSettingsView(model: app)
-                } label: {
-                    Label("App Settings", systemImage: "gearshape.fill")
-                }
-                Divider()
-                if !app.uiIsShared {
-                    Button(role: .destructive) {
-                        showUninstallConfirm = true
-                    } label: {
-                        Label("Uninstall", systemImage: "trash.fill")
-                    }
-                }
+                appMenuItems()
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 22, weight: .bold))
@@ -408,6 +431,12 @@ struct NekoAppCard: View {
             .tint(NekoTheme.ink)
             .padding(10)
             .accessibilityLabel("App options for \(app.displayName)")
+        }
+        .contextMenu { appMenuItems() }
+        .alert("Launch URL copied", isPresented: $showLaunchURLCopied) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Paste it into a Shortcuts 'Open URLs' action or a browser to launch \(app.displayName) directly.")
         }
         .alert("Uninstall \(app.displayName)?", isPresented: $showUninstallConfirm) {
             Button("Cancel", role: .cancel) {}

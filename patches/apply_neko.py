@@ -125,6 +125,53 @@ patch(app_list,
 
     func startInstallFromUrl() async {""")
 
+# --- v1.7: per-app menu actions (three-dot + long-press) ---
+# v1.6 device report: "App Settings" inside the card Menu could not be
+# tapped (SwiftUI NavigationLink inside Menu is unreliable) and there
+# was no per-app Add to Home Screen. The card menu is now all Buttons
+# wired to the same upstream paths LCAppBanner uses: openSettings ->
+# openNavigationView(LCAppSettingsView), createAppClip ->
+# promptForGeneratedIconStyle + generateWebClipConfig + installMdm,
+# copyLaunchUrl -> livecontainer://livecontainer-launch pasteboard URL.
+patch(app_list,
+      "    func installMdm(data: Data) {",
+      """    func nekoOpenAppSettings(app: LCAppModel) {
+        openNavigationView(view: AnyView(LCAppSettingsView(model: app)))
+    }
+
+    func nekoAddToHomeScreen(app: LCAppModel) {
+        Task {
+            guard let style = await promptForGeneratedIconStyle() else { return }
+            do {
+                guard let profile = app.appInfo.generateWebClipConfig(
+                    withContainerId: app.uiSelectedContainer?.folderName,
+                    iconStyle: style
+                ) else {
+                    throw CocoaError(.propertyListWriteInvalid)
+                }
+                let data = try PropertyListSerialization.data(fromPropertyList: profile, format: .xml, options: 0)
+                installMdm(data: data)
+            } catch {
+                errorInfo = error.localizedDescription
+                errorShow = true
+            }
+        }
+    }
+
+    func nekoCopyLaunchURL(app: LCAppModel) -> Bool {
+        guard let relativeBundlePath = app.appInfo.relativeBundlePath else {
+            return false
+        }
+        if let folderName = app.uiSelectedContainer?.folderName {
+            UIPasteboard.general.string = "livecontainer://livecontainer-launch?bundle-name=\\(relativeBundlePath)&container-folder-name=\\(folderName)"
+        } else {
+            UIPasteboard.general.string = "livecontainer://livecontainer-launch?bundle-name=\\(relativeBundlePath)"
+        }
+        return true
+    }
+
+    func installMdm(data: Data) {""")
+
 # Webclip organization branding (cosmetic)
 patch("LiveContainerSwiftUI/Models/LCAppInfo.m",
       '@"LiveContainer"', '@"Neko Loader"', required=False)
@@ -299,7 +346,7 @@ regex_patch(app_list,
                                             errorShow = true
                                         }
                                     }
-                                }, onUninstall: { removeApp(app: app) })
+                                }, onUninstall: { removeApp(app: app) }, onOpenSettings: { nekoOpenAppSettings(app: app) }, onAddToHomeScreen: { nekoAddToHomeScreen(app: app) }, onCopyLaunchURL: { nekoCopyLaunchURL(app: app) })
                             }
                         }
                     }
@@ -318,7 +365,7 @@ regex_patch(app_list,
                                             errorShow = true
                                         }
                                     }
-                                }, onUninstall: { removeApp(app: app) })
+                                }, onUninstall: { removeApp(app: app) }, onOpenSettings: { nekoOpenAppSettings(app: app) }, onAddToHomeScreen: { nekoAddToHomeScreen(app: app) }, onCopyLaunchURL: { nekoCopyLaunchURL(app: app) })
                             }
                         }
                     }
