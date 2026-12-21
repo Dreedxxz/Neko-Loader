@@ -14,6 +14,7 @@ on:
       - 'patches/**'
       - 'tests/NekoLoaderUITests/**'
       - 'tests/add_uitest_target.py'
+      - 'tests/pick_simulator.py'
       - '.github/workflows/ui-test.yml'
       - 'VERSION'
   workflow_dispatch:
@@ -62,36 +63,16 @@ jobs:
         run: python3 tests/add_uitest_target.py src
 
       - name: Pick and boot an iPad simulator
-        run: |
-          xcrun simctl list devices available --json > /tmp/devices.json
-          python3 - <<'PY' > /tmp/sim.env
-          import json
-          data = json.load(open('/tmp/devices.json'))
-          candidates = []
-          for runtime, devices in data.get('devices', {}).items():
-              if 'iOS' not in runtime:
-                  continue
-              for d in devices:
-                  if d.get('isAvailable'):
-                      # Prefer iPad (sidebar layout), newest runtime.
-                      score = (1 if 'iPad' in d['name'] else 0, runtime)
-                      candidates.append((score, d['udid'], d['name'], runtime))
-          if not candidates:
-              raise SystemExit('No available iOS simulator')
-          candidates.sort(reverse=True)
-          _, udid, name, runtime = candidates[0]
-          print(f'SIM_UDID={udid}')
-          print(f'SIM_NAME={name}')
-          print(f'SIM_RUNTIME={runtime}')
-          PY
-          cat /tmp/sim.env >> "$GITHUB_ENV"
-          cat /tmp/sim.env
-          source /tmp/sim.env
-          xcrun simctl boot "$SIM_UDID" || true
-          xcrun simctl bootstatus "$SIM_UDID" -b
+        id: pick
+        # Logic lives in tests/pick_simulator.py: the old inline bash
+        # sourced an env file containing an unquoted simulator name
+        # ("iPad Air 13-inch (M4)") -> bash syntax error, exit 2, and
+        # build/test were skipped (runs 50781680623, 50784472663).
+        run: python3 tests/pick_simulator.py
 
       - name: Build for testing (simulator, signing disabled)
         id: build
+        if: always()
         continue-on-error: true
         run: |
           set +e
@@ -107,6 +88,7 @@ jobs:
 
       - name: Run UI smoke tests
         id: test
+        if: always()
         continue-on-error: true
         run: |
           set +e
@@ -151,8 +133,13 @@ jobs:
 
       - name: Record result in repo
         if: always()
+        env:
+          PICK_OUTCOME: ${{ steps.pick.outcome }}
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+          TEST_OUTCOME: ${{ steps.test.outcome }}
         run: |
           mkdir -p tests/last-run
+          touch build.log test.log
           BUILD_EXIT=$(cat build_exit.txt 2>/dev/null || echo unknown)
           TEST_EXIT=$(cat test_exit.txt 2>/dev/null || echo unknown)
           if [ "$BUILD_EXIT" = "0" ] && [ "$TEST_EXIT" = "0" ]; then
@@ -167,6 +154,7 @@ jobs:
             echo "- Commit: $GITHUB_SHA"
             echo "- Version: $(cat VERSION)"
             echo "- Simulator: $SIM_NAME ($SIM_RUNTIME)"
+            echo "- Steps: pick=$PICK_OUTCOME build=$BUILD_OUTCOME test=$TEST_OUTCOME"
             echo "- Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             echo "- Screenshots/logs: ui-test-results artifact on that run"
             echo
