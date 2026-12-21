@@ -108,22 +108,197 @@ patch(app_list,
       """            self.installprogressVisible = false
         }
 
-        // Neko Loader: offer a direct-launch Home Screen icon after a fresh
-        // guest install. iOS still requires the user to allow/install the
+        // Neko Loader v1.7.2: clear Installed/Updated success card.
+        // Its Add to Home Screen button (fresh installs, toggle on)
+        // replaces the old separate alert, so there is one signal,
+        // not two. iOS still requires allowing/installing the
         // shortcut profile; there is no silent pin API.
-        if appToReplace == nil, signError == nil, nekoAutoAddToHomeScreen,
-           !finalNewApp.isHidden {
-            addToHomeScreenAppName = finalNewApp.displayName() ?? appRelativePath
-            if await addToHomeScreenAlert.open() == true,
-               let style = await promptForGeneratedIconStyle(),
-               let profile = finalNewApp.generateWebClipConfig(withContainerId: nil, iconStyle: style),
-               let data = try? PropertyListSerialization.data(fromPropertyList: profile, format: .xml, options: 0) {
-                installMdm(data: data)
-            }
-        }
+        await NekoInstallFeedbackModel.shared.succeed(
+            name: finalNewApp.displayName() ?? appRelativePath,
+            isUpdate: appToReplace != nil,
+            relativePath: appRelativePath,
+            icon: finalNewApp.iconIsDarkIcon(false),
+            warning: signError.map {
+                "Installed, but signing reported: \($0)" },
+            showHomeButton: appToReplace == nil
+                && nekoAutoAddToHomeScreen && !finalNewApp.isHidden)
     }
 
     func startInstallFromUrl() async {""")
+
+# --- v1.7.2 install feedback: visible progress + installed message ---
+# Upstream progress is .navigationBarProgressBar, invisible under the
+# own UI's hidden navigation bar. Drive the floating Liquid Glass
+# install card (NekoInstallFeedbackModel) from every install path:
+# file import, URL download + install, Sources install (tab switches
+# to My Apps, card is shell-level so it shows on any tab anyway),
+# update/replace, cancellation, and failure.
+patch(app_list,
+      """    func startInstallApp(_ fileUrl:URL) async {
+        do {
+            self.installprogressVisible = true
+            try await installIpaFile(fileUrl)
+            try FileManager.default.removeItem(at: fileUrl)
+        } catch {
+            errorInfo = error.localizedDescription
+            errorShow = true
+            self.installprogressVisible = false
+        }
+    }""",
+      """    func startInstallApp(_ fileUrl:URL) async {
+        do {
+            self.installprogressVisible = true
+            await NekoInstallFeedbackModel.shared.begin(
+                name: fileUrl.deletingPathExtension().lastPathComponent)
+            try await installIpaFile(fileUrl)
+            try FileManager.default.removeItem(at: fileUrl)
+        } catch {
+            await NekoInstallFeedbackModel.shared.fail(
+                message: error.localizedDescription)
+            self.installprogressVisible = false
+        }
+    }""")
+patch(app_list,
+      """        self.installObserver = installProgress.observe(\\.fractionCompleted) { p, v in
+            DispatchQueue.main.async {
+                self.installProgressPercentage = Float(p.fractionCompleted)
+            }
+        }""",
+      """        self.installObserver = installProgress.observe(\\.fractionCompleted) { p, v in
+            DispatchQueue.main.async {
+                self.installProgressPercentage = Float(p.fractionCompleted)
+                Task { @MainActor in
+                    NekoInstallFeedbackModel.shared.updateInstall(
+                        progress: p.fractionCompleted)
+                }
+            }
+        }
+        Task { @MainActor in
+            NekoInstallFeedbackModel.shared.updateInstall(progress: 0)
+        }""")
+patch(app_list,
+      """        guard let newAppInfo = LCAppInfo(bundlePath: appFolderPath.path) else {
+            throw "lc.appList.infoPlistCannotReadError".loc
+        }""",
+      """        guard let newAppInfo = LCAppInfo(bundlePath: appFolderPath.path) else {
+            throw "lc.appList.infoPlistCannotReadError".loc
+        }
+        await NekoInstallFeedbackModel.shared.identify(
+            name: newAppInfo.displayName() ?? appBundleName,
+            icon: newAppInfo.iconIsDarkIcon(false))""")
+# Cancellation paths: no stuck card.
+patch(app_list,
+      """                    if !(try await LCUtils.authenticateUser()) {
+                        self.installprogressVisible = false
+                        return
+                    }
+                } catch {
+                    errorInfo = error.localizedDescription
+                    errorShow = true
+                    self.installprogressVisible = false
+                    return
+                }""",
+      """                    if !(try await LCUtils.authenticateUser()) {
+                        self.installprogressVisible = false
+                        await NekoInstallFeedbackModel.shared.dismiss()
+                        return
+                    }
+                } catch {
+                    await NekoInstallFeedbackModel.shared.fail(
+                        message: error.localizedDescription)
+                    self.installprogressVisible = false
+                    return
+                }""")
+patch(app_list,
+      """            guard let installOptionChosen = await installReplaceAlert.open() else {
+                // user cancelled
+                self.installprogressVisible = false""",
+      """            guard let installOptionChosen = await installReplaceAlert.open() else {
+                // user cancelled
+                self.installprogressVisible = false
+                await NekoInstallFeedbackModel.shared.dismiss()""")
+# Stranded-progress bug: this return never hid the progress bar.
+patch(app_list,
+      """        guard let finalNewApp else {
+            errorInfo = "lc.appList.appInfoInitError".loc
+            errorShow = true
+            return
+        }""",
+      """        guard let finalNewApp else {
+            self.installprogressVisible = false
+            await NekoInstallFeedbackModel.shared.fail(
+                message: "lc.appList.appInfoInitError".loc)
+            return
+        }""")
+# Signing warning goes on the success card, not a second alert.
+patch(app_list,
+      """        if let signError {
+            if signSuccess {
+                errorInfo = "\\("lc.appList.signSuccessWithError".loc)\\n\\n\\(signError)"
+            } else {
+                errorInfo = signError.loc
+            }
+            errorShow = true
+        }""",
+      """        if let signError {
+            // Shown as the warning line on the Installed card below;
+            // the app is in My Apps either way (left unsigned).
+            print("Neko Loader install signing warning: \(signError)")
+        }""")
+# URL install: begin card, download stage, failure card, cancel.
+patch(app_list,
+      """        self.installprogressVisible = true
+        defer {
+            self.installprogressVisible = false
+        }""",
+      """        self.installprogressVisible = true
+        await NekoInstallFeedbackModel.shared.begin(
+            name: installUrl.deletingPathExtension().lastPathComponent)
+        defer {
+            self.installprogressVisible = false
+        }""")
+patch(app_list,
+      """            if downloadHelper.cancelled {
+                return
+            }""",
+      """            if downloadHelper.cancelled {
+                await NekoInstallFeedbackModel.shared.dismiss()
+                return
+            }""")
+# The three installFromUrl catch blocks share text; patch each with
+# surrounding context so failures land on the card, not a bare alert.
+patch(app_list,
+      """            do {
+                try await installIpaFile(installUrl)
+            } catch {
+                errorInfo = error.localizedDescription
+                errorShow = true
+            }""",
+      """            do {
+                try await installIpaFile(installUrl)
+            } catch {
+                await NekoInstallFeedbackModel.shared.fail(
+                    message: error.localizedDescription)
+            }""")
+patch(app_list,
+      """            try await downloadHelper.download(url: installUrl, to: destinationURL)""",
+      """            await NekoInstallFeedbackModel.shared.updateDownload(
+                progress: 0, detail: "")
+            try await downloadHelper.download(url: installUrl, to: destinationURL)""")
+patch(app_list,
+      """            try await installIpaFile(destinationURL)
+            try fileManager.removeItem(at: destinationURL)
+        } catch {
+            errorInfo = error.localizedDescription
+            errorShow = true
+        }""",
+      """            try await installIpaFile(destinationURL)
+            try fileManager.removeItem(at: destinationURL)
+        } catch {
+            await NekoInstallFeedbackModel.shared.fail(
+                message: error.localizedDescription)
+        }""")
+
 
 # --- v1.7: per-app menu actions (three-dot + long-press) ---
 # v1.6 device report: "App Settings" inside the card Menu could not be
@@ -273,7 +448,8 @@ patch(tab,
       "        .downloadAlert(helper: downloadHelper)",
       """        .preferredColorScheme(.light)
         .tint(Color(red: 0.35, green: 0.85, blue: 1.0))
-        .downloadAlert(helper: downloadHelper)""")
+        // v1.7.2: stock download alert replaced by the Liquid Glass
+        // install card in the shell (with its own Cancel button).""")
 
 # Shell replaces upstream TabView; screens kept alive inside shell
 patch(tab,
@@ -438,6 +614,43 @@ patch(app_list,
       "        .betterFileImporter(isPresented: $choosingIPA",
       """        .onReceive(NotificationCenter.default.publisher(for: .nekoInstallIPA)) { _ in
             choosingIPA = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .nekoOpenInstalledApp)) { note in
+            guard let path = note.userInfo?["relativePath"] as? String,
+                  let app = (sharedModel.apps + sharedModel.hiddenApps)
+                    .first(where: { $0.appInfo.relativeBundlePath == path })
+            else { return }
+            Task {
+                do { try await app.runApp() }
+                catch {
+                    errorInfo = error.localizedDescription
+                    errorShow = true
+                }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .nekoAddInstalledToHomeScreen)) { note in
+            guard let path = note.userInfo?["relativePath"] as? String,
+                  let app = (sharedModel.apps + sharedModel.hiddenApps)
+                    .first(where: { $0.appInfo.relativeBundlePath == path })
+            else { return }
+            nekoAddToHomeScreen(app: app)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .nekoCancelInstallDownload)) { _ in
+            downloadHelper.cancel()
+            Task { @MainActor in NekoInstallFeedbackModel.shared.dismiss() }
+        }
+        .onChange(of: downloadHelper.downloadProgress) { value in
+            guard downloadHelper.isDownloading else { return }
+            let fmt = ByteCountFormatter()
+            fmt.allowedUnits = [.useKB, .useMB, .useGB]
+            fmt.countStyle = .file
+            let detail = downloadHelper.totalSize > 0
+                ? "\(fmt.string(fromByteCount: downloadHelper.downloadedSize)) / \(fmt.string(fromByteCount: downloadHelper.totalSize))"
+                : fmt.string(fromByteCount: downloadHelper.downloadedSize)
+            Task { @MainActor in
+                NekoInstallFeedbackModel.shared.updateDownload(
+                    progress: Double(value), detail: detail)
+            }
         }
         .betterFileImporter(isPresented: $choosingIPA""")
 

@@ -67,6 +67,19 @@ final class NekoLoaderUITests: XCTestCase {
     // MARK: - Smoke flow
 
     func testSmokeFlow() throws {
+        // --- Install feedback card: installing -> installed ---
+        // (Simulated state via the seed hook; a real guest install
+        // cannot sign/run in the simulator.)
+        waitFor(app.staticTexts["Installing Test Guest"].firstMatch,
+                "install progress card", timeout: 15)
+        waitFor(app.staticTexts["Extracting IPA…"].firstMatch,
+                "install stage text", timeout: 8)
+        screenshot("00a-InstallProgress")
+        waitFor(app.staticTexts["Installed Test Guest"].firstMatch,
+                "installed success card", timeout: 15)
+        screenshot("00b-InstalledSuccess")
+        tapButton("Dismiss")
+
         // --- My Apps renders with the seeded guest card ---
         waitFor(app.staticTexts["My Apps"].firstMatch, "My Apps heading")
         waitFor(app.staticTexts["Test Guest"].firstMatch, "seeded guest card")

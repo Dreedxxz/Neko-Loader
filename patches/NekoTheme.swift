@@ -25,6 +25,9 @@ enum NekoTheme {
 extension Notification.Name {
     static let nekoInstallIPA = Notification.Name("NekoInstallIPA")
     static let nekoInstallFromURL = Notification.Name("NekoInstallFromURL")
+    static let nekoOpenInstalledApp = Notification.Name("NekoOpenInstalledApp")
+    static let nekoAddInstalledToHomeScreen = Notification.Name("NekoAddInstalledToHomeScreen")
+    static let nekoCancelInstallDownload = Notification.Name("NekoCancelInstallDownload")
 }
 
 /// Preview background: pale lavender/blue base, cyan glow top-left,
@@ -848,6 +851,393 @@ struct NekoWebsiteToJSONSheet: View {
     }
 }
 
+// MARK: - Install feedback (v1.7.2: visible download/install progress)
+// Root cause of "no download animation": upstream progress lived in
+// .navigationBarProgressBar, but the own Neko UI hides the navigation
+// bar, so installing looked like nothing was happening and there was
+// no clear "installed" signal. This floating Liquid Glass card is
+// shown by the shell over every tab: downloading / extracting /
+// signing stages with an animated gradient bar, then an animated
+// checkmark success card (Open / Add to Home Screen / Dismiss) or a
+// clear failure card. Static gradients only; no live blur.
+
+@MainActor
+final class NekoInstallFeedbackModel: ObservableObject {
+    static let shared = NekoInstallFeedbackModel()
+    enum Phase { case installing, success, failure }
+    @Published var phase: Phase? = nil
+    @Published var appName = ""
+    @Published var icon: UIImage? = nil
+    @Published var progress: Double = 0
+    @Published var stage = "Preparing…"
+    @Published var detail = ""
+    @Published var isUpdate = false
+    @Published var relativePath: String? = nil
+    @Published var warning: String? = nil
+    @Published var errorMessage = ""
+    @Published var showHomeButton = false
+    private var didDownload = false
+    private var dismissWork: DispatchWorkItem?
+    private var generation = 0
+
+    func begin(name: String) {
+        generation += 1
+        dismissWork?.cancel()
+        phase = .installing
+        appName = name.isEmpty ? "app" : name
+        icon = nil
+        progress = 0
+        stage = "Preparing…"
+        detail = ""
+        isUpdate = false
+        relativePath = nil
+        warning = nil
+        errorMessage = ""
+        showHomeButton = false
+        didDownload = false
+    }
+
+    /// Remote IPA download (Sources / URL install): mapped into the
+    /// first 35% so the bar never jumps backwards when extracting
+    /// starts.
+    func updateDownload(progress fraction: Double, detail: String) {
+        if phase != .installing { begin(name: appName) }
+        didDownload = true
+        stage = "Downloading IPA…"
+        self.detail = detail
+        progress = min(max(fraction, 0), 1) * 0.35
+    }
+
+    /// Upstream install progress: decompress is 80% of the total,
+    /// signing the last 20%.
+    func updateInstall(progress fraction: Double) {
+        if phase != .installing { begin(name: appName) }
+        let clamped = min(max(fraction, 0), 1)
+        progress = didDownload ? 0.35 + clamped * 0.65 : clamped
+        stage = clamped < 0.8 ? "Extracting IPA…"
+            : (clamped < 0.98 ? "Signing app…" : "Finishing up…")
+        detail = ""
+    }
+
+    func identify(name: String, icon: UIImage?) {
+        if !name.isEmpty { appName = name }
+        if let icon { self.icon = icon }
+    }
+
+    func succeed(name: String, isUpdate: Bool, relativePath: String?,
+                 icon: UIImage?, warning: String?, showHomeButton: Bool) {
+        generation += 1
+        phase = .success
+        if !name.isEmpty { appName = name }
+        self.isUpdate = isUpdate
+        self.relativePath = relativePath
+        if let icon { self.icon = icon }
+        self.warning = warning
+        self.showHomeButton = showHomeButton
+        progress = 1
+        stage = "Done"
+        detail = ""
+        // Auto-dismiss if untouched; Open stays tappable while visible.
+        let gen = generation
+        dismissWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            Task { @MainActor in
+                guard let self, self.generation == gen,
+                      self.phase == .success else { return }
+                self.dismiss()
+            }
+        }
+        dismissWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: work)
+    }
+
+    func fail(message: String) {
+        generation += 1
+        dismissWork?.cancel()
+        phase = .failure
+        errorMessage = message
+        stage = "Install failed"
+        detail = ""
+    }
+
+    func dismiss() {
+        generation += 1
+        dismissWork?.cancel()
+        phase = nil
+    }
+}
+
+struct NekoInstallFeedbackCard: View {
+    @ObservedObject private var model = NekoInstallFeedbackModel.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var ringAngle: Double = 0
+    @State private var shimmer: CGFloat = -1
+    @State private var checkProgress: CGFloat = 0
+    @State private var appeared = false
+
+    private var stageIcon: String {
+        switch model.stage {
+        case "Downloading IPA…": return "arrow.down.circle.fill"
+        case "Extracting IPA…": return "archivebox.fill"
+        case "Signing app…": return "signature"
+        case "Finishing up…": return "sparkles"
+        default: return "hourglass"
+        }
+    }
+
+    var body: some View {
+        Group {
+            if let phase = model.phase {
+                card(phase: phase)
+                    .scaleEffect(appeared || reduceMotion ? 1 : 0.94)
+                    .opacity(appeared ? 1 : 0)
+                    .onAppear {
+                        withAnimation(reduceMotion ? .easeOut(duration: 0.2)
+                                      : .spring(response: 0.45, dampingFraction: 0.82)) {
+                            appeared = true
+                        }
+                        startLoops()
+                        if phase == .success { animateCheck() }
+                    }
+                    .onChange(of: model.phase) { newPhase in
+                        if newPhase == .success { animateCheck() }
+                    }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("neko-install-feedback")
+    }
+
+    private func startLoops() {
+        guard !reduceMotion else { return }
+        withAnimation(.linear(duration: 1.6).repeatForever(autoreverses: false)) {
+            ringAngle = 360
+        }
+        withAnimation(.linear(duration: 1.4).repeatForever(autoreverses: false)) {
+            shimmer = 2
+        }
+    }
+
+    private func animateCheck() {
+        checkProgress = 0
+        withAnimation(reduceMotion ? .easeOut(duration: 0.2)
+                      : .easeOut(duration: 0.55).delay(0.1)) {
+            checkProgress = 1
+        }
+    }
+
+    @ViewBuilder
+    private func card(phase: NekoInstallFeedbackModel.Phase) -> some View {
+        HStack(alignment: .center, spacing: 16) {
+            leadingVisual(phase: phase)
+            VStack(alignment: .leading, spacing: 6) {
+                switch phase {
+                case .installing: installingText
+                case .success: successText
+                case .failure: failureText
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            trailingActions(phase: phase)
+        }
+        .padding(18)
+        .frame(maxWidth: 560)
+        .background(
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .fill(Color.white.opacity(0.78)))
+        .overlay(
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .stroke(phase == .failure
+                        ? AnyShapeStyle(LinearGradient(
+                            colors: [.orange, .red],
+                            startPoint: .leading, endPoint: .trailing))
+                        : AnyShapeStyle(NekoTheme.gradient),
+                        lineWidth: 1.5))
+        .shadow(color: NekoTheme.violet.opacity(0.35), radius: 18, y: 8)
+        .padding(.horizontal, 18)
+        .padding(.bottom, 18)
+    }
+
+    @ViewBuilder
+    private func leadingVisual(phase: NekoInstallFeedbackModel.Phase) -> some View {
+        ZStack {
+            if phase == .installing {
+                Circle()
+                    .trim(from: 0, to: 0.72)
+                    .stroke(NekoTheme.gradient,
+                            style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+                    .frame(width: 76, height: 76)
+                    .rotationEffect(.degrees(ringAngle))
+            }
+            if phase == .success {
+                checkmark
+            } else if let icon = model.icon {
+                Image(uiImage: icon).resizable().scaledToFill()
+                    .frame(width: 62, height: 62)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(Color.white.opacity(0.8), lineWidth: 1))
+            } else if phase == .failure {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 34))
+                    .foregroundStyle(LinearGradient(
+                        colors: [.orange, .red],
+                        startPoint: .top, endPoint: .bottom))
+                    .frame(width: 62, height: 62)
+            } else {
+                NekoLogo(size: 62)
+            }
+        }
+        .frame(width: 78, height: 78)
+    }
+
+    private var checkmark: some View {
+        ZStack {
+            Circle()
+                .trim(from: 0, to: checkProgress)
+                .stroke(LinearGradient(colors: [.green, Color(red: 0.1, green: 0.8, blue: 0.6)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing),
+                        style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                .frame(width: 64, height: 64)
+                .rotationEffect(.degrees(-90))
+            Path { path in
+                path.move(to: CGPoint(x: 18, y: 33))
+                path.addLine(to: CGPoint(x: 28, y: 43))
+                path.addLine(to: CGPoint(x: 47, y: 22))
+            }
+            .trim(from: 0, to: checkProgress)
+            .stroke(Color.green,
+                    style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+            .frame(width: 64, height: 64)
+        }
+        .frame(width: 78, height: 78)
+    }
+
+    private var installingText: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text("Installing \(model.appName)")
+                    .font(NekoTheme.dot(21)).foregroundStyle(NekoTheme.ink)
+                    .lineLimit(1)
+                Spacer()
+                Text("\(Int((model.progress * 100).rounded()))%")
+                    .font(NekoTheme.dot(26)).foregroundStyle(NekoTheme.violet)
+                    .animation(.easeOut(duration: 0.3), value: model.progress)
+            }
+            progressBar
+            HStack(spacing: 6) {
+                Image(systemName: stageIcon)
+                    .foregroundStyle(NekoTheme.violet)
+                Text(model.detail.isEmpty ? model.stage
+                     : "\(model.stage) \(model.detail)")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(NekoTheme.ink.opacity(0.75))
+                    .lineLimit(1)
+            }
+            .id(model.stage)
+            .transition(.opacity)
+            .animation(.easeInOut(duration: 0.25), value: model.stage)
+        }
+    }
+
+    private var progressBar: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.45))
+                Capsule().fill(NekoTheme.gradient)
+                    .frame(width: max(10, geo.size.width * CGFloat(model.progress)))
+                    .overlay(
+                        Capsule()
+                            .fill(LinearGradient(
+                                colors: [.clear, Color.white.opacity(0.65), .clear],
+                                startPoint: .leading, endPoint: .trailing))
+                            .frame(width: geo.size.width * 0.35)
+                            .offset(x: geo.size.width * shimmer * 0.5)
+                            .clipShape(Capsule()))
+                    .animation(.easeOut(duration: 0.35), value: model.progress)
+            }
+        }
+        .frame(height: 12)
+    }
+
+    private var successText: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(model.isUpdate ? "Updated \(model.appName)"
+                                 : "Installed \(model.appName)")
+                .font(NekoTheme.dot(22)).foregroundStyle(NekoTheme.ink)
+                .lineLimit(2)
+            Text(model.warning ?? "Ready in My Apps.")
+                .font(.subheadline)
+                .foregroundStyle(model.warning == nil
+                                 ? NekoTheme.ink.opacity(0.7) : .orange)
+                .lineLimit(3)
+        }
+    }
+
+    private var failureText: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Install failed")
+                .font(NekoTheme.dot(22)).foregroundStyle(NekoTheme.ink)
+            Text(model.errorMessage)
+                .font(.subheadline).foregroundStyle(NekoTheme.ink.opacity(0.75))
+                .lineLimit(4)
+        }
+    }
+
+    @ViewBuilder
+    private func trailingActions(phase: NekoInstallFeedbackModel.Phase) -> some View {
+        switch phase {
+        case .installing:
+            if model.stage == "Downloading IPA…" {
+                Button("Cancel") {
+                    NotificationCenter.default.post(
+                        name: .nekoCancelInstallDownload, object: nil)
+                }
+                .font(.subheadline.weight(.semibold)).foregroundStyle(.red)
+                .buttonStyle(NekoPressButtonStyle())
+            }
+        case .success:
+            VStack(spacing: 8) {
+                Button {
+                    if let path = model.relativePath {
+                        NotificationCenter.default.post(
+                            name: .nekoOpenInstalledApp, object: nil,
+                            userInfo: ["relativePath": path])
+                    }
+                    model.dismiss()
+                } label: {
+                    Label("Open", systemImage: "play.fill")
+                        .font(NekoTheme.dot(17)).foregroundStyle(.white)
+                        .padding(.horizontal, 20).padding(.vertical, 10)
+                        .background(Capsule().fill(NekoTheme.gradient))
+                }.buttonStyle(NekoPressButtonStyle())
+                if model.showHomeButton, let path = model.relativePath {
+                    Button {
+                        NotificationCenter.default.post(
+                            name: .nekoAddInstalledToHomeScreen, object: nil,
+                            userInfo: ["relativePath": path])
+                        model.dismiss()
+                    } label: {
+                        Label("Add to Home Screen", systemImage: "plus.app")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(NekoTheme.violet)
+                    }.buttonStyle(NekoPressButtonStyle())
+                }
+                Button("Dismiss") { model.dismiss() }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(NekoTheme.ink.opacity(0.6))
+                    .buttonStyle(NekoPressButtonStyle())
+            }
+        case .failure:
+            Button("Dismiss") { model.dismiss() }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(NekoTheme.violet)
+                .buttonStyle(NekoPressButtonStyle())
+        }
+    }
+}
+
+
 // MARK: - Direct-launch cover (Home Screen icon -> guest app, v1.7)
 // Guest apps run inside this host process, so iOS must open Neko
 // Loader to execute a Home Screen shortcut; that cannot be removed.
@@ -1355,6 +1745,7 @@ struct NekoShellView<Content: View>: View {
     @State private var showProfile = false
     @ObservedObject private var refresh = NekoRefreshModel.shared
     @ObservedObject private var directLaunch = NekoDirectLaunchModel.shared
+    @ObservedObject private var installFeedback = NekoInstallFeedbackModel.shared
 
     private var tabs: [(LCTabIdentifier, String, String)] {
         var result: [(LCTabIdentifier, String, String)] = [(.apps, "My Apps", "square.grid.2x2.fill")]
@@ -1380,6 +1771,15 @@ struct NekoShellView<Content: View>: View {
             }
         }
         .background(NekoGlassBackground())
+        .overlay(alignment: .bottom) {
+            if installFeedback.phase != nil {
+                NekoInstallFeedbackCard()
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .zIndex(9)
+            }
+        }
+        .animation(.spring(response: 0.45, dampingFraction: 0.85),
+                   value: installFeedback.phase != nil)
         .overlay {
             if directLaunch.isCovering {
                 NekoDirectLaunchCover()

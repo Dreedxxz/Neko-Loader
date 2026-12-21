@@ -105,6 +105,23 @@ enum NekoUITestSeed {
                               encoding: .utf8)
         UserDefaults.standard.set([sourceFile.path],
                                   forKey: "LCAltStoreSourceURLs")
+        // Simulated install feedback (v1.7.2): a real guest install
+        // cannot run in the simulator (signing/entitlements), so drive
+        // the real feedback card through installing -> success states.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            Task { @MainActor in
+                NekoInstallFeedbackModel.shared.begin(name: "Test Guest")
+                NekoInstallFeedbackModel.shared.updateInstall(progress: 0.42)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+            Task { @MainActor in
+                NekoInstallFeedbackModel.shared.succeed(
+                    name: "Test Guest", isUpdate: false,
+                    relativePath: "TestGuest.app", icon: nil,
+                    warning: nil, showHomeButton: true)
+            }
+        }
     }
 }
 '''

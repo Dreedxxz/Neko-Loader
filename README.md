@@ -10,12 +10,14 @@
 <p align="center">
   <img alt="Platform" src="https://img.shields.io/badge/platform-iOS%20%7C%20iPadOS-blue">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-purple">
-  <img alt="Release" src="https://img.shields.io/badge/release-v1.7.1-green">
+  <img alt="Release" src="https://img.shields.io/badge/release-v1.7.2-green">
 </p>
 
-> **Status:** v1.7.1 — button-audit fixes on top of v1.7.0: preview-matched Liquid Glass UI with the real Neko logo, in-app refresh,
-> and a fixed My Apps menu (App Settings, Add to Home Screen, Copy Launch URL) for the iPad 9th
-> generation. The images below are design previews, not screenshots.
+> **Status:** v1.7.2 — beautiful install feedback on top of v1.7.1: a floating Liquid Glass
+> install card (downloading / extracting / signing stages, animated progress) and a clear
+> Installed message with Open / Add to Home Screen, plus the preview-matched Liquid Glass UI,
+> in-app refresh, and fixed My Apps menu for the iPad 9th generation. The images below are
+> design previews, not screenshots.
 
 ## What is Neko Loader?
 
@@ -35,7 +37,10 @@ LiveContainer, SideStore, or LocalDevVPN projects.
 - **Multiple versions and data containers** — keep separate copies of an
   app with separate data.
 - **IPA import** — add `.ipa` files from the Files app, share sheet, or a
-  direct link.
+  direct link. A floating Liquid Glass install card shows the download /
+  extracting / signing progress with percentage and stage, then an
+  **Installed** message with **Open** and **Add to Home Screen** buttons
+  (or a clear failure message with the error).
 - **Sources (JSON catalogs)** — add AltStore/SideStore-format source JSON
   URLs, browse the catalog, search, and install or update apps from it.
 - **Website to JSON** — tap **Convert Website** on the Website to JSON
@@ -51,8 +56,8 @@ LiveContainer, SideStore, or LocalDevVPN projects.
   behind login, captcha, paywalls, or JavaScript-only catalogs cannot be
   converted automatically; use the built-in browser instead. Nothing is
   bypassed.
-- **Home Screen shortcuts** — after a guest app installs, Neko Loader
-  automatically offers to add its real icon and name to the Home Screen;
+- **Home Screen shortcuts** — after a guest app installs, the Installed
+  card offers to add its real icon and name to the Home Screen;
   tapping it opens that app directly. You can also add any installed app
   later from **My Apps > three dots > Add to Home Screen** (or long-press
   the card), and copy its direct-launch link with **Copy Launch URL**.
