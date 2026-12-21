@@ -108,13 +108,25 @@ enum NekoUITestSeed {
         // Simulated install feedback (v1.7.2): a real guest install
         // cannot run in the simulator (signing/entitlements), so drive
         // the real feedback card through installing -> success states.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+        // Timing (run 50785642535 failure): the old 1.5s->5s window
+        // was missed entirely — the test's first query can land
+        // seconds after App init, and the success card auto-dismisses
+        // 10s after succeed(), so sequential waits burned the whole
+        // window. Keep installing visible ~14s and succeed at 16s;
+        // the test polls for either phase instead of waiting in
+        // sequence.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             Task { @MainActor in
                 NekoInstallFeedbackModel.shared.begin(name: "Test Guest")
                 NekoInstallFeedbackModel.shared.updateInstall(progress: 0.42)
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 9) {
+            Task { @MainActor in
+                NekoInstallFeedbackModel.shared.updateInstall(progress: 0.85)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 16) {
             Task { @MainActor in
                 NekoInstallFeedbackModel.shared.succeed(
                     name: "Test Guest", isUpdate: false,

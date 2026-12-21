@@ -70,15 +70,36 @@ final class NekoLoaderUITests: XCTestCase {
         // --- Install feedback card: installing -> installed ---
         // (Simulated state via the seed hook; a real guest install
         // cannot sign/run in the simulator.)
-        waitFor(app.staticTexts["Installing Test Guest"].firstMatch,
-                "install progress card", timeout: 15)
-        waitFor(app.staticTexts["Extracting IPA…"].firstMatch,
-                "install stage text", timeout: 8)
-        screenshot("00a-InstallProgress")
-        waitFor(app.staticTexts["Installed Test Guest"].firstMatch,
-                "installed success card", timeout: 15)
-        screenshot("00b-InstalledSuccess")
-        tapButton("Dismiss")
+        // Poll for EITHER phase: run 50785642535 missed the card by
+        // waiting sequentially — installing window (seed 2s->16s)
+        // and the success card's 10s auto-dismiss both expired
+        // during fixed waits. Polling catches whichever phase is
+        // on screen first.
+        let installing = app.staticTexts["Installing Test Guest"].firstMatch
+        let installed = app.staticTexts["Installed Test Guest"].firstMatch
+        var sawInstalling = false
+        var sawInstalled = false
+        let cardDeadline = Date().addingTimeInterval(35)
+        while Date() < cardDeadline && !sawInstalled {
+            if installing.exists && !sawInstalling {
+                sawInstalling = true
+                let stageShown =
+                    app.staticTexts["Extracting IPA…"].firstMatch.exists
+                    || app.staticTexts["Signing app…"].firstMatch.exists
+                    || app.staticTexts["Preparing…"].firstMatch.exists
+                XCTAssertTrue(stageShown, "install stage text missing")
+                screenshot("00a-InstallProgress")
+            }
+            if installed.exists { sawInstalled = true; break }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        XCTAssertTrue(sawInstalling || sawInstalled,
+                      "install feedback card never appeared")
+        XCTAssertTrue(sawInstalled, "seed install finished card missing")
+        if sawInstalled {
+            screenshot("00b-InstalledSuccess")
+            tapButton("Dismiss")
+        }
 
         // --- My Apps renders with the seeded guest card ---
         waitFor(app.staticTexts["My Apps"].firstMatch, "My Apps heading")
@@ -87,10 +108,18 @@ final class NekoLoaderUITests: XCTestCase {
 
         // --- Three-dot menu opens with every action ---
         tapButton("App options for Test Guest")
-        for label in ["App Settings", "Add to Home Screen",
+        for label in ["Open", "App Settings", "Add to Home Screen",
                       "Copy Launch URL", "Uninstall"] {
             waitFor(app.buttons[label].firstMatch, "menu item \(label)", timeout: 8)
         }
+        // Present on iOS 16+; assert presence only, never tap
+        // (guest launch cannot run in the simulator).
+        waitFor(app.buttons["Open in Multitask"].firstMatch,
+                "menu item Open in Multitask", timeout: 8)
+        // Open Data Folder only shows with a selected container,
+        // which the seeded guest may not have; presence is optional.
+        print("Open Data Folder present: "
+              + "\(app.buttons["Open Data Folder"].firstMatch.exists)")
         screenshot("02-ThreeDotMenu")
 
         // --- App Settings actually opens (v1.6 dead-button regression) ---
@@ -121,6 +150,27 @@ final class NekoLoaderUITests: XCTestCase {
             XCTFail("Copy Launch URL produced no confirmation alert")
         }
 
+        // --- Add to Home Screen entry point (icon-style selector) ---
+        // Tap through to the selector alert and cancel; the actual
+        // webclip profile install is iOS Settings territory and
+        // cannot complete in the simulator.
+        tapButton("App options for Test Guest")
+        tapButton("Add to Home Screen", timeout: 8)
+        if app.alerts.firstMatch.waitForExistence(timeout: 10) {
+            screenshot("04b-AddToHomeScreenSelector")
+            let cancel = app.alerts.buttons["Cancel"].firstMatch
+            if cancel.exists { cancel.tap() }
+        } else if app.buttons["Done"].firstMatch
+            .waitForExistence(timeout: 5) {
+            // Safari profile cover appeared directly; close it.
+            screenshot("04b-AddToHomeScreenCover")
+            app.buttons["Done"].firstMatch.tap()
+        } else {
+            XCTFail("Add to Home Screen produced no selector or cover")
+        }
+        waitFor(app.staticTexts["Test Guest"].firstMatch,
+                "back to My Apps after Add to Home Screen cancel")
+
         // --- Long-press menu opens the same actions ---
         let card = app.staticTexts["Test Guest"].firstMatch
         card.press(forDuration: 1.2)
@@ -133,6 +183,8 @@ final class NekoLoaderUITests: XCTestCase {
 
         // --- Sources: Website to JSON is visible and opens ---
         tapSidebar("Sources")
+        waitFor(app.buttons["Manage Sources"].firstMatch,
+                "Manage Sources button")
         waitFor(app.staticTexts["Website to JSON"].firstMatch,
                 "Website to JSON card")
         screenshot("06-Sources")
@@ -142,6 +194,15 @@ final class NekoLoaderUITests: XCTestCase {
         waitFor(app.buttons["Convert & Add"].firstMatch, "Convert & Add button")
         waitFor(app.buttons["Paste"].firstMatch, "Paste button")
         screenshot("07-WebsiteToJSON")
+        // Type a bare domain like Dreedxxz would paste. Convert is
+        // NOT tapped: conversion needs the live network and those
+        // sites are account-gated; field entry is what we prove.
+        let urlField = app.textFields["https://example.com"].firstMatch
+        urlField.tap()
+        urlField.typeText("iosgods.com")
+        XCTAssertEqual(urlField.value as? String, "iosgods.com",
+                       "URL field did not accept typed domain")
+        screenshot("07b-WebsiteToJSONTyped")
         tapButton("Close")
 
         // --- Per-source page: seeded source, only its apps, back ---
@@ -161,6 +222,10 @@ final class NekoLoaderUITests: XCTestCase {
                 "Guardian heading")
         waitFor(app.buttons["Connect LocalDevVPN + Refresh"].firstMatch,
                 "manual connect button")
+        // Presence only: tapping refresh/VPN in the simulator would
+        // test SideStore/LocalDevVPN, which do not exist here.
+        waitFor(app.buttons["Refresh Now"].firstMatch,
+                "Refresh Now button")
         screenshot("09-Guardian")
 
         // --- Settings renders and a row navigates ---
@@ -168,13 +233,29 @@ final class NekoLoaderUITests: XCTestCase {
         waitFor(app.staticTexts["Customize Neko Loader"].firstMatch,
                 "Settings heading")
         screenshot("10-Settings")
-        tapButton("Appearance")
-        // Appearance pushes its own screen; then go back.
-        Thread.sleep(forTimeInterval: 1.0)
-        screenshot("11-SettingsAppearance")
-        if app.navigationBars.buttons.firstMatch.exists {
-            app.navigationBars.buttons.firstMatch.tap()
+        for row in ["Appearance", "Health Check", "Storage",
+                    "Multitasking", "Advanced Settings"] {
+            let rowButton = app.buttons[row].firstMatch
+            var scrolls = 0
+            while !rowButton.isHittable && scrolls < 4 {
+                app.swipeUp()
+                scrolls += 1
+                Thread.sleep(forTimeInterval: 0.5)
+            }
+            if rowButton.waitForExistence(timeout: 5) && rowButton.isHittable {
+                rowButton.tap()
+                Thread.sleep(forTimeInterval: 1.0)
+                screenshot("11-Settings-\(row.replacingOccurrences(of: " ", with: ""))")
+                if app.navigationBars.buttons.firstMatch.exists {
+                    app.navigationBars.buttons.firstMatch.tap()
+                    Thread.sleep(forTimeInterval: 0.6)
+                }
+            } else {
+                XCTFail("Settings row not reachable: \(row)")
+            }
         }
+        waitFor(app.staticTexts["Customize Neko Loader"].firstMatch,
+                "back to Settings home")
 
         // --- Local User opens the profile sheet (iPad sidebar) ---
         let localUser = app.buttons.containing(
