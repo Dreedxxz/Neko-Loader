@@ -470,4 +470,13 @@ if _build_id not in _pt:
     _pbx.write_text(_pt)
     print("linked SideStoreSupport into LiveContainerSwiftUI")
 
+# --- v1.5: Doto dot-matrix font (SIL OFL 1.1; see patches/DOTO-OFL.txt) ---
+# Real Nothing NDot has no open license; Doto is the open alternative.
+_font_path = root / "Resources/Doto.ttf"
+_font_path.write_bytes(_b64.b64decode((repo / "assets-b64/Doto.ttf.b64").read_text()))
+patch("LiveContainer/Info.plist",
+      "<key>CFBundleDisplayName</key>",
+      "<key>UIAppFonts</key>\n\t<array>\n\t\t<string>Doto.ttf</string>\n\t</array>\n\t<key>CFBundleDisplayName</key>")
+print("added Doto font")
+
 print("Neko Loader patches applied.")

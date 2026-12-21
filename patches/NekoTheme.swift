@@ -1,4 +1,4 @@
-// MARK: - Neko Loader own UI (v1.4, preview-matched)
+// MARK: - Neko Loader own UI (v1.5, preview-matched)
 // Layout follows the approved preview screen by screen: light
 // iridescent glass background with cyan/violet/pink glow, narrow
 // glass sidebar with the real Neko Loader logo, centered app cards.
@@ -12,9 +12,14 @@ enum NekoTheme {
     static let violet = Color(red: 0.62, green: 0.45, blue: 1.0)
     static let pink = Color(red: 1.0, green: 0.50, blue: 0.85)
     static let cardStroke = Color.white.opacity(0.65)
-    static let cardFill = Color.white.opacity(0.42)
+    static let cardFill = Color.white.opacity(0.55)
     static let gradient = LinearGradient(
         colors: [pink, violet, accent], startPoint: .leading, endPoint: .trailing)
+    /// Nothing-style dot-matrix display font. The real NDot has no
+    /// open license, so v1.5 embeds Doto Bold (SIL OFL 1.1, license
+    /// in repo patches/DOTO-OFL.txt) instanced from the variable
+    /// font. Display text only; body stays system for readability.
+    static func dot(_ size: CGFloat) -> Font { .custom("Doto-Black", size: size) }
 }
 
 extension Notification.Name {
@@ -26,23 +31,27 @@ extension Notification.Name {
 /// violet glow right, pink glow bottom. Static radial gradients only;
 /// no blur filters, so A13 compositing stays cheap.
 struct NekoGlassBackground: View {
+    // v1.5: colors sampled from the approved preview itself
+    // (top #8badd9, mid #787cc4, lower-left cyan #54a1d7,
+    // violet #8d82cb, pink accents) instead of v1.4's washed
+    // pastel. Static gradients only; no live blur.
     var body: some View {
         ZStack {
             LinearGradient(
                 colors: [
-                    Color(red: 0.78, green: 0.80, blue: 1.0),
-                    Color(red: 0.85, green: 0.78, blue: 1.0),
-                    Color(red: 0.72, green: 0.85, blue: 1.0)
+                    Color(red: 0.55, green: 0.68, blue: 0.85),
+                    Color(red: 0.47, green: 0.49, blue: 0.77),
+                    Color(red: 0.40, green: 0.55, blue: 0.82)
                 ],
                 startPoint: .topLeading, endPoint: .bottomTrailing)
-            RadialGradient(colors: [Color(red: 0.45, green: 0.90, blue: 1.0).opacity(0.75), .clear],
-                           center: UnitPoint(x: 0.08, y: 0.05), startRadius: 0, endRadius: 520)
-            RadialGradient(colors: [Color(red: 0.75, green: 0.55, blue: 1.0).opacity(0.70), .clear],
-                           center: UnitPoint(x: 0.95, y: 0.35), startRadius: 0, endRadius: 560)
-            RadialGradient(colors: [Color(red: 1.0, green: 0.62, blue: 0.90).opacity(0.65), .clear],
-                           center: UnitPoint(x: 0.25, y: 1.0), startRadius: 0, endRadius: 520)
-            RadialGradient(colors: [Color(red: 0.55, green: 0.85, blue: 1.0).opacity(0.55), .clear],
-                           center: UnitPoint(x: 0.85, y: 0.95), startRadius: 0, endRadius: 460)
+            RadialGradient(colors: [Color(red: 0.35, green: 0.85, blue: 1.0).opacity(0.85), .clear],
+                           center: UnitPoint(x: 0.05, y: 0.02), startRadius: 0, endRadius: 560)
+            RadialGradient(colors: [Color(red: 0.62, green: 0.42, blue: 1.0).opacity(0.80), .clear],
+                           center: UnitPoint(x: 0.98, y: 0.30), startRadius: 0, endRadius: 600)
+            RadialGradient(colors: [Color(red: 1.0, green: 0.45, blue: 0.85).opacity(0.70), .clear],
+                           center: UnitPoint(x: 0.20, y: 1.02), startRadius: 0, endRadius: 560)
+            RadialGradient(colors: [Color(red: 0.33, green: 0.63, blue: 0.84).opacity(0.75), .clear],
+                           center: UnitPoint(x: 0.88, y: 0.98), startRadius: 0, endRadius: 500)
         }
         .ignoresSafeArea()
     }
@@ -117,7 +126,7 @@ struct NekoGradientButton: View {
     var body: some View {
         Button(action: action) {
             Label(title, systemImage: icon)
-                .font(.subheadline.weight(.semibold))
+                .font(NekoTheme.dot(17))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 18).padding(.vertical, 11)
                 .background(Capsule().fill(NekoTheme.gradient))
@@ -188,7 +197,7 @@ struct NekoMyAppsHeader: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("My Apps").font(.title.bold()).foregroundStyle(NekoTheme.ink)
+                    Text("My Apps").font(NekoTheme.dot(34)).foregroundStyle(NekoTheme.ink)
                     Text(appCount == 1 ? "1 app installed" : "\(appCount) apps installed")
                         .font(.subheadline).foregroundStyle(NekoTheme.ink.opacity(0.65))
                 }
@@ -225,7 +234,7 @@ struct NekoAppCard: View {
             }
             VStack(spacing: 2) {
                 Text(app.displayName)
-                    .font(.headline).foregroundStyle(NekoTheme.ink).lineLimit(1)
+                    .font(NekoTheme.dot(20)).foregroundStyle(NekoTheme.ink).lineLimit(1)
                 Text("v\(app.version)")
                     .font(.subheadline).foregroundStyle(NekoTheme.ink.opacity(0.6)).lineLimit(1)
                 if app.isAppRunning {
@@ -235,7 +244,7 @@ struct NekoAppCard: View {
             }
             Button(action: onOpen) {
                 Text(app.isSigningInProgress ? "Signing…" : "Open")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                    .font(NekoTheme.dot(18)).foregroundStyle(.white)
                     .frame(width: 118).padding(.vertical, 10)
                     .background(Capsule().fill(NekoTheme.gradient))
                     .overlay(Capsule().stroke(Color.white.opacity(0.6), lineWidth: 1))
@@ -259,7 +268,7 @@ struct NekoSourcesHeader: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Sources").font(.title.bold()).foregroundStyle(NekoTheme.ink)
+                    Text("Sources").font(NekoTheme.dot(34)).foregroundStyle(NekoTheme.ink)
                     Text("Website Catalog • Updated today")
                         .font(.subheadline).foregroundStyle(NekoTheme.ink.opacity(0.65))
                 }
@@ -298,17 +307,11 @@ struct NekoSourceCard: View {
     let onInstall: () -> Void
     var body: some View {
         VStack(spacing: 10) {
-            AsyncImage(url: app.iconURL) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(Color.white.opacity(0.5))
-                    .overlay(Image(systemName: "app.fill").foregroundStyle(NekoTheme.ink.opacity(0.5)))
-            }
+            NekoRemoteIcon(url: app.iconURL)
             .frame(width: 76, height: 76)
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             VStack(spacing: 2) {
-                Text(app.name).font(.headline).foregroundStyle(NekoTheme.ink).lineLimit(1)
+                Text(app.name).font(NekoTheme.dot(20)).foregroundStyle(NekoTheme.ink).lineLimit(1)
                 Text(detailLine)
                     .font(.subheadline).foregroundStyle(NekoTheme.ink.opacity(0.6))
                     .lineLimit(1).multilineTextAlignment(.center)
@@ -317,7 +320,7 @@ struct NekoSourceCard: View {
             }
             Button(action: onInstall) {
                 Text(isInstalled ? "Update" : "Install")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                    .font(NekoTheme.dot(18)).foregroundStyle(.white)
                     .frame(width: 118).padding(.vertical, 10)
                     .background(Capsule().fill(isInstalled
                         ? AnyShapeStyle(LinearGradient(colors: [NekoTheme.accent, NekoTheme.violet],
@@ -345,6 +348,43 @@ struct NekoSourceCard: View {
     }
 }
 
+
+// MARK: - Cached remote icons (Sources lag fix)
+// AsyncImage re-downloads/decodes on every mount; this cache keeps
+// decoded icons in memory so page switches never refetch.
+final class NekoIconCache {
+    static let shared = NekoIconCache()
+    private let cache = NSCache<NSURL, UIImage>()
+    func image(for url: URL) -> UIImage? { cache.object(forKey: url as NSURL) }
+    func store(_ image: UIImage, for url: URL) { cache.setObject(image, forKey: url as NSURL) }
+}
+
+struct NekoRemoteIcon: View {
+    let url: URL?
+    @State private var image: UIImage? = nil
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(Color.white.opacity(0.5))
+                    .overlay(Image(systemName: "app.fill").foregroundStyle(NekoTheme.ink.opacity(0.5)))
+            }
+        }
+        .onAppear { load() }
+    }
+    private func load() {
+        guard image == nil, let url else { return }
+        if let cached = NekoIconCache.shared.image(for: url) { image = cached; return }
+        URLSession.shared.dataTask(with: url) { data, _, _ in
+            guard let data, let decoded = UIImage(data: data) else { return }
+            NekoIconCache.shared.store(decoded, for: url)
+            DispatchQueue.main.async { image = decoded }
+        }.resume()
+    }
+}
+
 // MARK: - Auto-Refresh Guardian (preview layout)
 
 struct NekoGuardianView: View {
@@ -356,7 +396,7 @@ struct NekoGuardianView: View {
             VStack(spacing: 16) {
                 HStack(alignment: .top, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Auto-Refresh Guardian").font(.title.bold()).foregroundStyle(NekoTheme.ink)
+                        Text("Auto-Refresh Guardian").font(NekoTheme.dot(30)).foregroundStyle(NekoTheme.ink)
                         Text("Guardian").font(.subheadline).foregroundStyle(NekoTheme.ink.opacity(0.65))
                     }
                     Spacer()
@@ -371,7 +411,7 @@ struct NekoGuardianView: View {
                     HStack(spacing: 16) {
                         NekoLogo(size: 84)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("Auto-Refresh Guardian").font(.title3.bold()).foregroundStyle(NekoTheme.ink)
+                            Text("Auto-Refresh Guardian").font(NekoTheme.dot(24)).foregroundStyle(NekoTheme.ink)
                             Text("Automatically keep apps signed in")
                                 .font(.subheadline).foregroundStyle(NekoTheme.ink.opacity(0.65))
                         }
@@ -476,7 +516,7 @@ struct NekoTweaksView: View {
                 VStack(spacing: 16) {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Tweaks").font(.title.bold()).foregroundStyle(NekoTheme.ink)
+                            Text("Tweaks").font(NekoTheme.dot(34)).foregroundStyle(NekoTheme.ink)
                             Text(loaded ? "\(items.count) tweak files" : "Loading…")
                                 .font(.subheadline).foregroundStyle(NekoTheme.ink.opacity(0.65))
                         }
@@ -507,7 +547,7 @@ struct NekoTweaksView: View {
                                         .frame(width: 76, height: 76)
                                         .background(RoundedRectangle(cornerRadius: 20, style: .continuous)
                                             .fill(Color.white.opacity(0.5)))
-                                    Text(name).font(.headline).foregroundStyle(NekoTheme.ink)
+                                    Text(name).font(NekoTheme.dot(18)).foregroundStyle(NekoTheme.ink)
                                         .lineLimit(2).multilineTextAlignment(.center)
                                 }
                                 .frame(maxWidth: .infinity)
@@ -547,7 +587,7 @@ struct LCSettingsView: View {
                 VStack(spacing: 14) {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Settings").font(.title.bold()).foregroundStyle(NekoTheme.ink)
+                            Text("Settings").font(NekoTheme.dot(34)).foregroundStyle(NekoTheme.ink)
                             Text("Customize Neko Loader").font(.subheadline)
                                 .foregroundStyle(NekoTheme.ink.opacity(0.65))
                         }
@@ -713,6 +753,16 @@ struct NekoShellView<Content: View>: View {
         }
         .background(NekoGlassBackground())
         .onChange(of: selectedTab) { tab in visited.insert(tab) }
+        .onAppear {
+            // Pre-mount remaining screens one by one after launch idle
+            // so first switch to Sources/Tweaks/Settings is already
+            // warm instead of paying mount cost on tap.
+            for (index, tab) in tabs.enumerated() where !visited.contains(tab.0) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.7 + Double(index) * 0.45) {
+                    visited.insert(tab.0)
+                }
+            }
+        }
     }
 
     /// Screens mount lazily on first visit, then stay alive; switching
@@ -737,7 +787,7 @@ struct NekoShellView<Content: View>: View {
             HStack(spacing: 12) {
                 NekoLogo(size: 54)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Neko Loader").font(.headline).foregroundStyle(NekoTheme.ink)
+                    Text("Neko Loader").font(NekoTheme.dot(21)).foregroundStyle(NekoTheme.ink)
                     Text("Liquid Glass").font(.caption).foregroundStyle(NekoTheme.ink.opacity(0.6))
                 }
             }
@@ -749,7 +799,7 @@ struct NekoShellView<Content: View>: View {
                         Image(systemName: tab.2)
                             .font(.system(size: 17, weight: .semibold)).frame(width: 26)
                         Text(tab.1)
-                            .font(.body.weight(selectedTab == tab.0 ? .semibold : .regular))
+                            .font(selectedTab == tab.0 ? NekoTheme.dot(19) : .body)
                         Spacer()
                     }
                     .foregroundStyle(selectedTab == tab.0 ? .white : NekoTheme.ink)
