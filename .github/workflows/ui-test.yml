@@ -106,6 +106,33 @@ jobs:
           # Dreedxxz can watch what really happens in the app.
           # simctl recordVideo finalizes the mp4 on SIGINT.
           rm -f recording.mp4
+          # Run 50789693611: app launch died with "Failed to get
+          # background assertion for target app with pid 0" while
+          # recordVideo was running (same build launched fine in
+          # run 50785642535 without recording). Make sure the
+          # simulator is fully booted and settled before recording
+          # starts, and give recording a longer settle so the
+          # first app launch is not competing with it.
+          xcrun simctl bootstatus "$SIM_UDID" -b || true
+          sleep 5
+          # Warm-launch the app BEFORE recording starts. Runs
+          # 50789693611 + 50801686715: every XCUITest launch
+          # crashed (pid 0, state notRunning) while recordVideo
+          # was already running; run 50785642535 without
+          # recording launched fine. A first launch + terminate
+          # before recording warms dyld/simulator caches so the
+          # recorded launch is not the cold one.
+          APP_BUNDLE=$(find DerivedData/Build/Products -name "*.app" -maxdepth 4 | head -1)
+          echo "warm-launch bundle: $APP_BUNDLE"
+          if [ -n "$APP_BUNDLE" ]; then
+            APP_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP_BUNDLE/Info.plist" 2>/dev/null || echo "com.kdt.livecontainer.AAAAA11111")
+            echo "warm-launch id: $APP_ID"
+            xcrun simctl install "$SIM_UDID" "$APP_BUNDLE" || true
+            xcrun simctl launch "$SIM_UDID" "$APP_ID" || true
+            sleep 12
+            xcrun simctl terminate "$SIM_UDID" "$APP_ID" || true
+            sleep 3
+          fi
           xcrun simctl io "$SIM_UDID" recordVideo --codec=h264 --force recording.mp4 &
           REC_PID=$!
           stop_recording() {
@@ -115,7 +142,7 @@ jobs:
             fi
           }
           trap stop_recording EXIT
-          sleep 2
+          sleep 8
           xcodebuild test-without-building \
             -xctestrun "$XCTESTRUN" \
             -destination "platform=iOS Simulator,id=$SIM_UDID" \
@@ -157,7 +184,14 @@ jobs:
             --path TestResults.xcresult \
             --output-path screenshots || true
           xcrun simctl io "$SIM_UDID" screenshot screenshots/final-state.png || true
-          ls -la screenshots || true
+          # Crash reports, so a launch crash can be told apart from
+          # a simulator/XCUITest assertion flake next time.
+          mkdir -p crashlogs
+          cp ~/Library/Logs/DiagnosticReports/*.ips crashlogs/ 2>/dev/null || true
+          cp ~/Library/Logs/DiagnosticReports/*.crash crashlogs/ 2>/dev/null || true
+          find ~/Library/Developer/CoreSimulator/Devices/"$SIM_UDID"/data/Library/Logs/CrashReporter \
+            -type f -mmin -60 -exec cp {} crashlogs/ \; 2>/dev/null || true
+          ls -la screenshots crashlogs || true
 
       - name: Upload test artifacts
         if: always()
@@ -166,6 +200,7 @@ jobs:
           name: ui-test-results
           path: |
             screenshots
+            crashlogs
             build.log
             test.log
             recording.mp4
