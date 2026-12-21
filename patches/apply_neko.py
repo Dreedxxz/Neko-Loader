@@ -182,4 +182,111 @@ patch(web,
             return;
         }""")
 
+# --- v1.1 Liquid Glass interior design ---
+# Theme + Guardian screen live in patches/NekoTheme.swift, appended to
+# LCTabView.swift (already imports Foundation + SwiftUI).
+tab = "LiveContainerSwiftUI/Views/LCTabView.swift"
+theme = (repo / "patches/NekoTheme.swift").read_text()
+tp = root / tab
+tp.write_text(tp.read_text() + "\n" + theme)
+print("appended Neko theme to", tab)
+
+# Dark glass tab/nav bars + accent tint + forced dark appearance
+patch(tab,
+      "    let pub = NotificationCenter.default.publisher(for: UIScene.didDisconnectNotification)",
+      """    let pub = NotificationCenter.default.publisher(for: UIScene.didDisconnectNotification)
+
+    init() {
+        let tabAppearance = UITabBarAppearance()
+        tabAppearance.configureWithTransparentBackground()
+        tabAppearance.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterialDark)
+        tabAppearance.backgroundColor = UIColor(red: 0.05, green: 0.06, blue: 0.16, alpha: 0.55)
+        UITabBar.appearance().standardAppearance = tabAppearance
+        UITabBar.appearance().scrollEdgeAppearance = tabAppearance
+        let navAppearance = UINavigationBarAppearance()
+        navAppearance.configureWithTransparentBackground()
+        navAppearance.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterialDark)
+        navAppearance.backgroundColor = UIColor(red: 0.05, green: 0.06, blue: 0.16, alpha: 0.45)
+        navAppearance.titleTextAttributes = [.foregroundColor: UIColor.white]
+        navAppearance.largeTitleTextAttributes = [.foregroundColor: UIColor.white]
+        UINavigationBar.appearance().standardAppearance = navAppearance
+        UINavigationBar.appearance().scrollEdgeAppearance = navAppearance
+        UINavigationBar.appearance().compactAppearance = navAppearance
+    }""")
+patch(tab,
+      "        .downloadAlert(helper: downloadHelper)",
+      """        .preferredColorScheme(.dark)
+        .tint(Color(red: 0.35, green: 0.85, blue: 1.0))
+        .downloadAlert(helper: downloadHelper)""")
+
+# My Apps: branded header, glass background, adaptive card grid
+patch(app_list,
+      """                LazyVStack {
+                    ForEach(filteredApps, id: \\.self) { app in""",
+      """                NekoMyAppsHeader(appCount: filteredApps.count)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 340), spacing: 16)], spacing: 16) {
+                    ForEach(filteredApps, id: \\.self) { app in""")
+patch(app_list,
+      '            .coordinateSpace(name: "scroll")',
+      """            .coordinateSpace(name: "scroll")
+            .nekoGlassBackground()""")
+
+# App banner cards: glass border + softer translucent fill
+banner = "LiveContainerSwiftUI/Views/AppList/LCAppBanner/LCAppBannerView.swift"
+patch(banner,
+      """        visualBackgroundView.backgroundColor = dynamicColors
+            ? mainColor.withAlphaComponent(0.5)""",
+      """        layer.borderWidth = 1
+        layer.borderColor = UIColor.white.withAlphaComponent(0.18).cgColor
+        visualBackgroundView.backgroundColor = dynamicColors
+            ? mainColor.withAlphaComponent(0.35)""")
+
+# Sources: glass background + glass source app cards
+patch(sources,
+      '            .navigationTitle("lc.tabView.sources".loc)',
+      """            .nekoGlassBackground()
+            .navigationTitle("lc.tabView.sources".loc)""")
+patch(sources,
+      """        .background {
+            RoundedRectangle(cornerSize: CGSize(width: 22, height: 22))
+                .fill(backgroundColor)
+        }""",
+      """        .background {
+            RoundedRectangle(cornerSize: CGSize(width: 22, height: 22))
+                .fill(backgroundColor.opacity(0.7))
+        }
+        .overlay {
+            RoundedRectangle(cornerSize: CGSize(width: 22, height: 22))
+                .stroke(Color.white.opacity(0.18), lineWidth: 1)
+        }""")
+
+# Tweaks: glass background
+patch("LiveContainerSwiftUI/Views/LCTweaksView.swift",
+      '        .navigationTitle(isRoot ? "lc.tabView.tweaks".loc : baseUrl.lastPathComponent)',
+      """        .nekoGlassBackground()
+        .navigationTitle(isRoot ? "lc.tabView.tweaks".loc : baseUrl.lastPathComponent)""")
+
+# Settings: glass background + Guardian entry at the top of the form
+settings = "LiveContainerSwiftUI/Views/Settings/LCSettingsView.swift"
+patch(settings,
+      """        NavigationView {
+            Form {""",
+      """        NavigationView {
+            Form {
+                Section {
+                    NavigationLink {
+                        NekoGuardianView()
+                    } label: {
+                        Label("Auto-Refresh Guardian", systemImage: "shield.lefthalf.filled")
+                    }
+                } header: {
+                    Text("Neko Loader")
+                } footer: {
+                    Text("Daily auto-refresh, Home Screen icons and refresh status.")
+                }""")
+patch(settings,
+      '            .navigationBarTitle("lc.tabView.settings".loc)',
+      """            .nekoGlassBackground()
+            .navigationBarTitle("lc.tabView.settings".loc)""")
+
 print("Neko Loader patches applied.")

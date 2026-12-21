@@ -10,11 +10,11 @@
 <p align="center">
   <img alt="Platform" src="https://img.shields.io/badge/platform-iOS%20%7C%20iPadOS-blue">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-purple">
-  <img alt="Release" src="https://img.shields.io/badge/release-v1.0.0-green">
+  <img alt="Release" src="https://img.shields.io/badge/release-v1.1.0-green">
 </p>
 
-> **Status:** v1.0.0. The images below are design previews, not screenshots,
-> and the final interface may differ.
+> **Status:** v1.1.0 — Liquid Glass interior design. The images below are
+> design previews, not screenshots, and the final interface may differ.
 
 ## What is Neko Loader?
 
@@ -48,6 +48,10 @@ LiveContainer, SideStore, or LocalDevVPN projects.
   automatically offers to add its real icon and name to the Home Screen;
   tapping it opens that app directly. iOS asks for one **Add**/profile
   confirmation per shortcut; silent pinning is not possible on iOS.
+- **Liquid Glass design** — dark navy gradient with cyan/violet/pink glow,
+  translucent glass cards, a branded My Apps header with refresh status, and
+  an Auto-Refresh Guardian screen (Settings > Auto-Refresh Guardian) with
+  status rows and Refresh Now. Blur is kept light for older iPads.
 - **Built-in refresh** — the integrated SideStore refreshes Neko Loader
   before it expires, over Wi-Fi with LocalDevVPN connected (see below).
 - **Storage and data management** — see what each guest app uses and manage
