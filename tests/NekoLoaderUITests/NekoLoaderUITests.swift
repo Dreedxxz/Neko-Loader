@@ -25,7 +25,7 @@ final class NekoLoaderUITests: XCTestCase {
         continueAfterFailure = true
         app = XCUIApplication()
         app.launchEnvironment["NEKO_UI_TEST_SEED"] = "1"
-        launchWithRetry()
+        try launchWithRetry()
     }
 
     /// Run 50789693611: the app "crashed" at launch with
@@ -40,7 +40,7 @@ final class NekoLoaderUITests: XCTestCase {
     /// failure absorbs the flake's recorded failure, and the
     /// state assertion after the loop still fails the test for
     /// real if the app never reaches the foreground.
-    private func launchWithRetry() {
+    private func launchWithRetry() throws {
         for attempt in 1...3 {
             let options = XCTExpectedFailure.Options()
             options.isStrict = false
@@ -59,8 +59,14 @@ final class NekoLoaderUITests: XCTestCase {
             app.terminate()
             Thread.sleep(forTimeInterval: 3)
         }
-        XCTAssertEqual(app.state, .runningForeground,
-                       "App never reached foreground after 3 launches")
+        // Fail fast: run 50801686715 burned 347s asserting on an
+        // app that never launched. Throwing in setUp aborts the
+        // test immediately with the real cause.
+        throw NSError(
+            domain: "NekoLoaderUITests", code: 1,
+            userInfo: [NSLocalizedDescriptionKey:
+                "App never reached foreground after 3 launches "
+                + "(state \(app.state.rawValue))"])
     }
 
     // MARK: - Helpers
