@@ -343,11 +343,12 @@ struct NekoAppCard: View {
     // reliably tappable on iOS (v1.6 device report: App Settings in
     // the three-dot menu did nothing), so settings/home-screen/copy
     // are callbacks, never links inside the menu.
-    var onOpenMultitask: () -> Void = {}
+    // Declaration order must match the grid call sites (memberwise init).
     var onOpenSettings: () -> Void = {}
-    var onOpenDataFolder: () -> Void = {}
     var onAddToHomeScreen: () -> Void = {}
     var onCopyLaunchURL: () -> Bool = { false }
+    var onOpenMultitask: () -> Void = {}
+    var onOpenDataFolder: () -> Void = {}
     @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) private var darkModeIcon = false
     @State private var showUninstallConfirm = false
     @State private var uninstallError: String?
