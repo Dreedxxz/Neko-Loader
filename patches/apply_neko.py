@@ -182,114 +182,28 @@ patch(web,
             return;
         }""")
 
-# --- v1.1 Liquid Glass interior design ---
-# Theme + Guardian screen live in patches/NekoTheme.swift, appended to
+# --- v1.3 own UI: Neko screens, upstream engine only ---
+# Theme/screens live in patches/NekoTheme.swift, appended to
 # LCTabView.swift (already imports Foundation + SwiftUI).
 tab = "LiveContainerSwiftUI/Views/LCTabView.swift"
 theme = (repo / "patches/NekoTheme.swift").read_text()
 tp = root / tab
 tp.write_text(tp.read_text() + "\n" + theme)
-print("appended Neko theme to", tab)
+print("appended Neko own UI to", tab)
 
-# Dark glass tab/nav bars + accent tint + forced dark appearance
-patch(tab,
-      "    let pub = NotificationCenter.default.publisher(for: UIScene.didDisconnectNotification)",
-      """    let pub = NotificationCenter.default.publisher(for: UIScene.didDisconnectNotification)
+# Guardian tab identifier
+patch("LiveContainerSwiftUI/Utilities/Shared.swift",
+      "    case settings\n}",
+      "    case settings\n    case guardian\n}")
 
-    init() {
-        let tabAppearance = UITabBarAppearance()
-        tabAppearance.configureWithTransparentBackground()
-        tabAppearance.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterialDark)
-        tabAppearance.backgroundColor = UIColor(red: 0.05, green: 0.06, blue: 0.16, alpha: 0.55)
-        UITabBar.appearance().standardAppearance = tabAppearance
-        UITabBar.appearance().scrollEdgeAppearance = tabAppearance
-        let navAppearance = UINavigationBarAppearance()
-        navAppearance.configureWithTransparentBackground()
-        navAppearance.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterialDark)
-        navAppearance.backgroundColor = UIColor(red: 0.05, green: 0.06, blue: 0.16, alpha: 0.45)
-        navAppearance.titleTextAttributes = [.foregroundColor: UIColor.white]
-        navAppearance.largeTitleTextAttributes = [.foregroundColor: UIColor.white]
-        UINavigationBar.appearance().standardAppearance = navAppearance
-        UINavigationBar.appearance().scrollEdgeAppearance = navAppearance
-        UINavigationBar.appearance().compactAppearance = navAppearance
-    }""")
+# Forced dark + accent; no blur nav/tab appearance (A13 performance)
 patch(tab,
       "        .downloadAlert(helper: downloadHelper)",
       """        .preferredColorScheme(.dark)
         .tint(Color(red: 0.35, green: 0.85, blue: 1.0))
         .downloadAlert(helper: downloadHelper)""")
 
-# My Apps: branded header, glass background, adaptive card grid
-patch(app_list,
-      """                LazyVStack {
-                    ForEach(filteredApps, id: \\.self) { app in""",
-      """                NekoMyAppsHeader(appCount: filteredApps.count)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 16)], spacing: 16) {
-                    ForEach(filteredApps, id: \\.self) { app in""")
-patch(app_list,
-      '            .coordinateSpace(name: "scroll")',
-      """            .coordinateSpace(name: "scroll")
-            .nekoGlassBackground()""")
-
-# App banner cards: glass border + softer translucent fill
-banner = "LiveContainerSwiftUI/Views/AppList/LCAppBanner/LCAppBannerView.swift"
-patch(banner,
-      """        visualBackgroundView.backgroundColor = dynamicColors
-            ? mainColor.withAlphaComponent(0.5)""",
-      """        layer.borderWidth = 1
-        layer.borderColor = UIColor.white.withAlphaComponent(0.18).cgColor
-        visualBackgroundView.backgroundColor = dynamicColors
-            ? mainColor.withAlphaComponent(0.35)""")
-
-# Sources: glass background + glass source app cards
-patch(sources,
-      '            .navigationTitle("lc.tabView.sources".loc)',
-      """            .nekoGlassBackground()
-            .navigationTitle("lc.tabView.sources".loc)""")
-patch(sources,
-      """        .background {
-            RoundedRectangle(cornerSize: CGSize(width: 22, height: 22))
-                .fill(backgroundColor)
-        }""",
-      """        .background {
-            RoundedRectangle(cornerSize: CGSize(width: 22, height: 22))
-                .fill(backgroundColor.opacity(0.7))
-        }
-        .overlay {
-            RoundedRectangle(cornerSize: CGSize(width: 22, height: 22))
-                .stroke(Color.white.opacity(0.18), lineWidth: 1)
-        }""")
-
-# Tweaks: glass background
-patch("LiveContainerSwiftUI/Views/LCTweaksView.swift",
-      '        .navigationTitle(isRoot ? "lc.tabView.tweaks".loc : baseUrl.lastPathComponent)',
-      """        .nekoGlassBackground()
-        .navigationTitle(isRoot ? "lc.tabView.tweaks".loc : baseUrl.lastPathComponent)""")
-
-# Settings: glass background + Guardian entry at the top of the form
-settings = "LiveContainerSwiftUI/Views/Settings/LCSettingsView.swift"
-patch(settings,
-      """        NavigationView {
-            Form {""",
-      """        NavigationView {
-            Form {
-                Section {
-                    NavigationLink {
-                        NekoGuardianView()
-                    } label: {
-                        Label("Auto-Refresh Guardian", systemImage: "shield.lefthalf.filled")
-                    }
-                } header: {
-                    Text("Neko Loader")
-                } footer: {
-                    Text("Daily auto-refresh, Home Screen icons and refresh status.")
-                }""")
-patch(settings,
-      '            .navigationBarTitle("lc.tabView.settings".loc)',
-      """            .nekoGlassBackground()
-            .navigationBarTitle("lc.tabView.settings".loc)""")
-
-# --- v1.2 full redesign: custom Neko shell replaces upstream tab layout ---
+# Shell replaces upstream TabView; screens kept alive inside shell
 patch(tab,
       """        TabView(selection: $sharedModel.selectedTab) {
             if DataManager.shared.model.multiLCStatus != 2 {
@@ -328,6 +242,8 @@ patch(tab,
                 LCSourcesView()
             case .apps:
                 LCAppListView()
+            case .guardian:
+                NekoGuardianView()
             case .tweaks:
                 LCTweaksView()
             case .settings:
@@ -335,13 +251,187 @@ patch(tab,
             }
         }""")
 
-# Sources: preview catalog header + category chips above the source list
+import re
+
+def regex_patch(rel, pattern, repl, flags=re.DOTALL):
+    p = root / rel
+    text = p.read_text()
+    new_text, n = re.subn(pattern, repl, text, count=1, flags=flags)
+    if n == 0:
+        raise SystemExit(f"regex anchor not found in {rel}: {pattern[:80]!r}")
+    p.write_text(new_text)
+    print(f"regex-patched {rel}")
+
+# --- My Apps: own grid screen, NO top toolbar (+ / SideStore logo gone) ---
+# Replace the upstream ScrollView list with the preview card grid while
+# keeping every alert/importer/notification modifier below it intact.
+regex_patch(app_list,
+    r"            ScrollView \{.*?            \}\n            \.navigationBarProgressBar",
+    """            ScrollView {
+                NavigationLink(
+                    destination: navigateTo,
+                    isActive: $isNavigationActive,
+                    label: { EmptyView() })
+                .hidden()
+                VStack(spacing: 16) {
+                    NekoMyAppsHeader(appCount: filteredApps.count, query: $searchContext.query) {
+                        choosingIPA = true
+                    }
+                    if filteredApps.isEmpty {
+                        VStack(spacing: 10) {
+                            Image(systemName: "square.grid.2x2")
+                                .font(.system(size: 44)).foregroundStyle(.white.opacity(0.5))
+                            Text(searchContext.query.isEmpty
+                                 ? "No apps yet. Tap Install IPA to add one."
+                                 : "No apps match your search.")
+                                .foregroundStyle(.white.opacity(0.7))
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity).padding(.vertical, 60)
+                    } else {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: 16)], spacing: 16) {
+                            ForEach(filteredApps, id: \\.self) { app in
+                                NekoAppCard(app: app) {
+                                    Task {
+                                        do { try await app.runApp() }
+                                        catch {
+                                            errorInfo = error.localizedDescription
+                                            errorShow = true
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if sharedModel.isHiddenAppUnlocked && !filteredHiddenApps.isEmpty {
+                        HStack {
+                            Text("Hidden Apps").font(.title3.bold()).foregroundStyle(.white)
+                            Spacer()
+                        }
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: 16)], spacing: 16) {
+                            ForEach(filteredHiddenApps, id: \\.self) { app in
+                                NekoAppCard(app: app) {
+                                    Task {
+                                        do { try await app.runApp() }
+                                        catch {
+                                            errorInfo = error.localizedDescription
+                                            errorShow = true
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(20)
+            }
+            .background(NekoGlassBackground())
+            .navigationBarProgressBar""")
+
+# Remove upstream toolbar (+, SideStore logo, link, sort) and title
+regex_patch(app_list,
+    r"            \.navigationTitle\(\"lc\.appList\.myApps\"\.loc\)\n            \.toolbar \{.*?\n            \}\n        \}",
+    """            .navigationBarHidden(true)
+        }""")
+
+# Sidebar Install IPA button reaches the file importer
+patch(app_list,
+      "        .betterFileImporter(isPresented: $choosingIPA",
+      """        .onReceive(NotificationCenter.default.publisher(for: .nekoInstallIPA)) { _ in
+            choosingIPA = true
+        }
+        .betterFileImporter(isPresented: $choosingIPA""")
+
+# --- Sources: own catalog screen, NO top toolbar ---
 patch(sources,
-      """                    ScrollView {
-                        LazyVStack(spacing: 16) {""",
-      """                    ScrollView {
-                        LazyVStack(spacing: 16) {
-                            NekoSourcesHeader(query: $searchContext.query)
-                                .padding(.horizontal)""")
+      "    @State private var isManagingSources = false",
+      """    @State private var isManagingSources = false
+    @State private var nekoCategory = "All\"""")
+regex_patch(sources,
+    r"            Group \{.*?            \}\n            \.navigationTitle\(\"lc\.tabView\.sources\"\.loc\)\n            \.toolbar \{.*?\n            \}\n        \}",
+    """            ScrollView {
+                VStack(spacing: 16) {
+                    NekoSourcesHeader(query: $searchContext.query, category: $nekoCategory) {
+                        isManagingSources = true
+                    }
+                    if viewModel.sources.isEmpty {
+                        VStack(spacing: 12) {
+                            Image(systemName: "link.badge.plus")
+                                .font(.system(size: 48)).foregroundStyle(.white.opacity(0.5))
+                            Text("No sources yet. Tap Add Website and paste an IPA website or source URL; Neko Loader converts it into a native catalog.")
+                                .foregroundStyle(.white.opacity(0.7))
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity).padding(.vertical, 50)
+                    } else if nekoCatalogApps.isEmpty {
+                        Text("No apps match your search.")
+                            .foregroundStyle(.white.opacity(0.7))
+                            .frame(maxWidth: .infinity).padding(.vertical, 50)
+                    } else {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 16)], spacing: 16) {
+                            ForEach(nekoCatalogApps, id: \\.app.id) { entry in
+                                NekoSourceCard(
+                                    app: entry.app,
+                                    sourceName: entry.sourceName,
+                                    isInstalled: sharedModel.apps.contains {
+                                        $0.bundleIdentifier == entry.app.bundleIdentifier
+                                    }
+                                ) { install(app: entry.app) }
+                            }
+                        }
+                    }
+                }
+                .padding(20)
+            }
+            .background(NekoGlassBackground())
+            .navigationBarHidden(true)
+        }""")
+# Catalog flattening + category filter helper
+patch(sources,
+      "    private var isFiltering: Bool {",
+      """    private var nekoCatalogApps: [(app: AltStoreSourceApp, sourceName: String)] {
+        var result: [(AltStoreSourceApp, String)] = []
+        for item in viewModel.sources {
+            for app in filteredApps(for: item) {
+                if nekoCategory != "All" {
+                    let haystack = [app.name, app.subtitle ?? "", app.description ?? "",
+                                    app.developerName ?? ""].joined(separator: " ").lowercased()
+                    let keywords: [String: [String]] = [
+                        "Games": ["game", "rpg", "racing", "shooter", "puzzle"],
+                        "Apps": ["app", "tool", "player", "browser", "chat"],
+                        "Emulators": ["emulator", "retro", "console"],
+                        "Utilities": ["utility", "tool", "manager", "cleaner"],
+                        "Updates": ["update", "new", "latest"]
+                    ]
+                    let words = keywords[nekoCategory] ?? []
+                    if !words.contains(where: { haystack.contains($0) }) { continue }
+                }
+                result.append((app, item.displayName))
+            }
+        }
+        return result
+    }
+
+    private var isFiltering: Bool {""")
+# Drop upstream searchable bar (own search field is in the header)
+patch(sources,
+      "        .searchable(text: $searchContext.query, placement: .navigationBarDrawer(displayMode: .always))\n",
+      "")
+
+# --- Settings: rename upstream form; own screen is LCSettingsView ---
+settings = "LiveContainerSwiftUI/Views/Settings/LCSettingsView.swift"
+patch(settings,
+      "struct LCSettingsView: View {",
+      "struct LCUpstreamSettingsView: View {")
+patch(settings,
+      '            .navigationBarTitle("lc.tabView.settings".loc)',
+      """            .nekoGlassBackground()
+            .navigationBarTitle("Advanced Settings")""")
+
+# Tweaks: glass background (upstream screen, reachable from sidebar)
+patch("LiveContainerSwiftUI/Views/LCTweaksView.swift",
+      '        .navigationTitle(isRoot ? "lc.tabView.tweaks".loc : baseUrl.lastPathComponent)',
+      """        .nekoGlassBackground()
+        .navigationTitle(isRoot ? "Tweaks" : baseUrl.lastPathComponent)""")
 
 print("Neko Loader patches applied.")
