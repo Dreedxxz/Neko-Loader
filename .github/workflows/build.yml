@@ -26,7 +26,7 @@ jobs:
           mkdir -p assets
           for f in assets-b64/*.b64; do
             out="assets/$(basename "$f" .b64)"
-            [ -f "$out" ] || base64 -d "$f" > "$out"
+            [ -f "$out" ] || base64 -D "$f" > "$out"
           done
           if [ -n "$(git status --porcelain assets)" ]; then
             git config user.name "github-actions[bot]"
@@ -51,7 +51,7 @@ jobs:
       - name: Apply Neko Loader patches and icon
         run: |
           python3 patches/apply_neko.py src
-          base64 -d assets-b64/icon.png.b64 > /tmp/neko-icon.png
+          base64 -D assets-b64/icon.png.b64 > /tmp/neko-icon.png
           for name in "AppIcon1024.png" "AppIconDark1024.png" "AppIconDark1024 1.png"; do
             cp /tmp/neko-icon.png "src/Resources/Assets.xcassets/AppIcon.appiconset/$name"
           done
