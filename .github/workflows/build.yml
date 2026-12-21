@@ -11,7 +11,6 @@ permissions:
 env:
   UPSTREAM_REPO: https://github.com/LiveContainer/LiveContainer.git
   UPSTREAM_COMMIT: 8db91242de6e8aba139bbb97dcd897dc7ea6294b
-  RELEASE_TAG: v1.0.0
 
 jobs:
   build:
@@ -20,6 +19,9 @@ jobs:
     steps:
       - name: Checkout Neko-Loader
         uses: actions/checkout@v6
+
+      - name: Read release version
+        run: echo "RELEASE_TAG=$(cat VERSION)" >> "$GITHUB_ENV"
 
       - name: Materialize README images from base64
         run: |
@@ -95,31 +97,9 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.RELEASE_TAG }}
-          name: Neko Loader v1.0.0
+          name: Neko Loader ${{ env.RELEASE_TAG }}
           fail_on_unmatched_files: true
-          body: |
-            ![Neko Loader](https://raw.githubusercontent.com/Dreedxxz/Neko-Loader/main/assets/banner.png)
-
-            **Many apps. One loader.**
-
-            Neko Loader is an unofficial LiveContainer + SideStore fork by Dreedxxz, with the Liquid Glass Neko icon, direct-launch Home Screen shortcuts for guest apps, and Sources that can convert a public IPA website URL into a native catalog.
-
-            ## Download
-            - `NekoLoader+SideStore.ipa` — unsigned; sign it with your own Apple ID at install time (for example with iloader).
-            - `NekoLoader+SideStore.ipa.sha256` — checksum.
-            - `NekoLoader-source.tar.gz` — corresponding source (pinned LiveContainer upstream plus Neko Loader patches).
-
-            It keeps the upstream bundle ID, so it installs as an in-place upgrade over LiveContainer and preserves guest apps and data when signed with the same Apple ID/team. Do not delete your existing app first.
-
-            ## Honest limits
-            - Free Apple ID signing expires after 7 days; refresh resets the timer, it does not remove it.
-            - Refresh needs Wi-Fi and the separate LocalDevVPN app connected; it cannot be bundled under free signing.
-            - Guest apps are practically unlimited (storage-bound), but share the host sandbox; widgets, extensions and remote push generally do not work.
-            - Home Screen icons need one iOS Add/profile confirmation; silent pinning is not possible.
-            - Website Sources parse public catalogs only. Login, captcha, paywall or JavaScript-only sites cannot be converted automatically and fall back to the built-in browser; nothing is bypassed.
-
-            ## Credits
-            Based on LiveContainer and SideStore (AGPL-3.0). Unofficial fork, not endorsed by those projects. Design previews in the README are previews, not screenshots.
+          body_path: RELEASE_NOTES.md
           files: |
             NekoLoader+SideStore.ipa
             NekoLoader+SideStore.ipa.sha256
