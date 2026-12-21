@@ -941,6 +941,13 @@ struct NekoShellView<Content: View>: View {
         }
         .background(NekoGlassBackground())
         .onChange(of: selectedTab) { tab in visited.insert(tab) }
+        .onOpenURL { url in
+            if url.host == "neko-refresh" {
+                selectedTab = .guardian
+                NekoAutoRefreshModel.shared.addLog("Shortcut trigger received; refreshing")
+                NekoAutoRefreshModel.shared.runRefresh(retry: true)
+            }
+        }
         .onAppear {
             NekoAutoRefreshModel.shared.start()
             // Pre-mount remaining screens one by one after launch idle
