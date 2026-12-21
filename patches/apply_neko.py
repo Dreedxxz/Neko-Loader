@@ -136,7 +136,7 @@ patch(app_list,
 patch(app_list,
       "    func installMdm(data: Data) {",
       """    func nekoOpenAppSettings(app: LCAppModel) {
-        openNavigationView(view: AnyView(LCAppSettingsView(model: app)))
+        openNavigationView(view: AnyView(LCAppSettingsView(model: app).navigationBarHidden(false)))
     }
 
     func nekoAddToHomeScreen(app: LCAppModel) {
@@ -158,12 +158,14 @@ patch(app_list,
         }
     }
 
-    func nekoOpenDataFolder(app: LCAppModel) {
+    func nekoOpenDataFolder(app: LCAppModel) -> Bool {
         guard let folderName = app.uiSelectedContainer?.folderName,
-              let url = URL(string: "shareddocuments://\\(LCPath.dataPath.path)/\\(folderName)") else {
-            return
+              let url = URL(string: "shareddocuments://\\(LCPath.dataPath.path)/\\(folderName)"),
+              UIApplication.shared.canOpenURL(url) else {
+            return false
         }
         UIApplication.shared.open(url)
+        return true
     }
 
     func nekoCopyLaunchURL(app: LCAppModel) -> Bool {
@@ -373,6 +375,28 @@ regex_patch(app_list,
                             }
                         }
                     }
+                    if !sharedModel.isHiddenAppUnlocked && !sharedModel.hiddenApps.isEmpty
+                        && !LCUtils.appGroupUserDefault.bool(forKey: "LCStrictHiding") {
+                        Button {
+                            Task { await authenticateUser() }
+                        } label: {
+                            HStack(spacing: 14) {
+                                Image(systemName: "lock.fill")
+                                    .font(.title2).foregroundStyle(NekoTheme.violet)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Hidden Apps").font(NekoTheme.dot(20))
+                                        .foregroundStyle(NekoTheme.ink)
+                                    Text("Tap to unlock with Face ID / passcode")
+                                        .font(.subheadline).foregroundStyle(NekoTheme.ink.opacity(0.65))
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .foregroundStyle(NekoTheme.ink.opacity(0.45))
+                            }
+                            .padding(18).nekoGlassCard(cornerRadius: 20)
+                            .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
                     if sharedModel.isHiddenAppUnlocked && !filteredHiddenApps.isEmpty {
                         HStack {
                             Text("Hidden Apps").font(.title3.bold()).foregroundStyle(NekoTheme.ink)
@@ -392,6 +416,11 @@ regex_patch(app_list,
                             }
                         }
                     }
+                    Text(filteredApps.count == 1 ? "1 app" : "\\(filteredApps.count) apps")
+                        .font(.footnote).foregroundStyle(NekoTheme.ink.opacity(0.55))
+                        .onTapGesture(count: 3) {
+                            Task { await authenticateUser() }
+                        }
                 }
                 .padding(20)
             }

@@ -162,6 +162,7 @@ final class NekoRefreshModel: ObservableObject {
     @Published var isRefreshing = false
     @Published var status = "Ready"
     @Published var lastResult: String? = nil
+    private var refreshGeneration = 0
 
     func refreshNow() {
         guard !isRefreshing else { return }
@@ -169,16 +170,30 @@ final class NekoRefreshModel: ObservableObject {
             isRefreshing = true
             status = "Refreshing inside Neko Loader…"
             lastResult = nil
+            refreshGeneration += 1
+            let generation = refreshGeneration
             Task {
                 do {
                     _ = try await RefreshAllAppsIntent().perform()
+                    guard generation == refreshGeneration else { return }
                     status = "All apps have been refreshed."
                     lastResult = "Success • expiry reset to 7 days"
                 } catch {
+                    guard generation == refreshGeneration else { return }
                     status = "Refresh failed"
                     lastResult = error.localizedDescription
                 }
                 isRefreshing = false
+            }
+            // Watchdog: never leave Refresh buttons disabled forever
+            // if the refresh intent hangs (v1.7.1 button audit).
+            Task {
+                try? await Task.sleep(nanoseconds: 180_000_000_000)
+                guard generation == refreshGeneration, isRefreshing else { return }
+                refreshGeneration += 1
+                isRefreshing = false
+                status = "Refresh timed out"
+                lastResult = "No answer after 3 minutes. Check Wi-Fi and LocalDevVPN, then tap Refresh Now again."
             }
         } else {
             status = "Opening SideStore (in-app refresh needs iOS 17+)"
@@ -348,11 +363,12 @@ struct NekoAppCard: View {
     var onAddToHomeScreen: () -> Void = {}
     var onCopyLaunchURL: () -> Bool = { false }
     var onOpenMultitask: () -> Void = {}
-    var onOpenDataFolder: () -> Void = {}
+    var onOpenDataFolder: () -> Bool = { false }
     @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) private var darkModeIcon = false
     @State private var showUninstallConfirm = false
     @State private var uninstallError: String?
     @State private var showLaunchURLCopied = false
+    @State private var menuActionError: String?
 
     /// Shared by the three-dot Menu and the long-press context menu
     /// (upstream LCAppBanner long-press parity). Flat items on
@@ -375,11 +391,16 @@ struct NekoAppCard: View {
         }
         Button {
             if onCopyLaunchURL() { showLaunchURLCopied = true }
+            else { menuActionError = "Could not copy the launch URL for \(app.displayName)." }
         } label: {
             Label("Copy Launch URL", systemImage: "link")
         }
         if !app.uiIsShared, app.uiSelectedContainer != nil {
-            Button { onOpenDataFolder() } label: {
+            Button {
+                if !onOpenDataFolder() {
+                    menuActionError = "Could not open the data folder for \(app.displayName) in Files."
+                }
+            } label: {
                 Label("Open Data Folder", systemImage: "folder.fill")
             }
         }
@@ -440,6 +461,13 @@ struct NekoAppCard: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text("Paste it into a Shortcuts 'Open URLs' action or a browser to launch \(app.displayName) directly.")
+        }
+        .alert("Something went wrong", isPresented: Binding(
+            get: { menuActionError != nil },
+            set: { if !$0 { menuActionError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(menuActionError ?? "")
         }
         .alert("Uninstall \(app.displayName)?", isPresented: $showUninstallConfirm) {
             Button("Cancel", role: .cancel) {}
@@ -968,9 +996,9 @@ struct NekoGuardianView: View {
                         HStack(spacing: 10) {
                             Image(systemName: "calendar.badge.clock").foregroundStyle(NekoTheme.violet)
                             VStack(alignment: .leading, spacing: 1) {
-                                Text("Daily • 3:00 AM").font(.subheadline.weight(.semibold))
+                                Text("Daily • \(String(format: "%02d:00", scheduleHour))").font(.subheadline.weight(.semibold))
                                     .foregroundStyle(NekoTheme.ink)
-                                Text("Next: Tomorrow, 3:00 AM").font(.footnote)
+                                Text("Set this time in Shortcuts").font(.footnote)
                                     .foregroundStyle(NekoTheme.ink.opacity(0.6))
                             }
                         }
@@ -1119,7 +1147,7 @@ struct NekoTweaksView: View {
                                 .font(.subheadline).foregroundStyle(NekoTheme.ink.opacity(0.65))
                         }
                         Spacer()
-                        NavigationLink { LCTweaksView() } label: {
+                        NavigationLink { LCTweaksView().navigationBarHidden(false) } label: {
                             Label("Manage", systemImage: "wrench.and.screwdriver.fill")
                                 .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
                                 .padding(.horizontal, 18).padding(.vertical, 11)
@@ -1270,7 +1298,7 @@ struct LCSettingsView: View {
     }
     private func navRow<Destination: View>(icon: String, colors: [Color], title: String, detail: String,
                                             @ViewBuilder destination: @escaping () -> Destination) -> some View {
-        NavigationLink(destination: destination()) {
+        NavigationLink(destination: destination().navigationBarHidden(false)) {
             HStack(spacing: 14) {
                 rowIcon(icon, colors: colors)
                 VStack(alignment: .leading, spacing: 1) {

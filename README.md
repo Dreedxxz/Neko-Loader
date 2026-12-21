@@ -10,10 +10,10 @@
 <p align="center">
   <img alt="Platform" src="https://img.shields.io/badge/platform-iOS%20%7C%20iPadOS-blue">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-purple">
-  <img alt="Release" src="https://img.shields.io/badge/release-v1.7.0-green">
+  <img alt="Release" src="https://img.shields.io/badge/release-v1.7.1-green">
 </p>
 
-> **Status:** v1.7.0 — preview-matched Liquid Glass UI with the real Neko logo, in-app refresh,
+> **Status:** v1.7.1 — button-audit fixes on top of v1.7.0: preview-matched Liquid Glass UI with the real Neko logo, in-app refresh,
 > and a fixed My Apps menu (App Settings, Add to Home Screen, Copy Launch URL) for the iPad 9th
 > generation. The images below are design previews, not screenshots.
 
