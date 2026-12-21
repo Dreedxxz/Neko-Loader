@@ -84,11 +84,6 @@ jobs:
           tar --exclude=src/.git -czf NekoLoader-source.tar.gz src patches README.md LICENSE
           ls -lh NekoLoader+SideStore.ipa NekoLoader-source.tar.gz
 
-      - name: Sign auto-refresh shortcut
-        run: |
-          shortcuts sign --mode anyone --input "shortcuts/Neko Auto Refresh.shortcut" --output "Neko Auto Refresh.shortcut"
-          ls -lh "Neko Auto Refresh.shortcut"
-                  
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
         with:
@@ -110,6 +105,5 @@ jobs:
             NekoLoader+SideStore.ipa.sha256
             NekoLoader-source.tar.gz
             SIDESTORE_DIGEST.txt
-            Neko Auto Refresh.shortcut
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
