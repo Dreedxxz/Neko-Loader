@@ -3,6 +3,10 @@ name: Build Neko Loader
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'tests/**'
+      - 'UI_TESTING.md'
+      - '.github/workflows/ui-test.yml'
   workflow_dispatch:
 
 permissions:
