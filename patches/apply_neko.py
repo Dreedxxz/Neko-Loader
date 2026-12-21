@@ -497,8 +497,8 @@ if _font_build not in _pt2:
     _pbx2.write_text(_pt2)
     print("added Doto.ttf resource entry")
 patch("LiveContainer/Info.plist",
-      "<key>CFBundleDisplayName</key>",
-      "<key>BGTaskSchedulerPermittedIdentifiers</key>\n\t<array>\n\t\t<string>com.kdt.livecontainer.neko-refresh</string>\n\t</array>\n\t<key>CFBundleDisplayName</key>")
+      "<string>com.kdt.livecontainer.bgtask.*</string>",
+      "<string>com.kdt.livecontainer.bgtask.*</string>\n\t\t<string>com.kdt.livecontainer.neko-refresh</string>")
 print("added Doto font")
 
 print("Neko Loader patches applied.")
