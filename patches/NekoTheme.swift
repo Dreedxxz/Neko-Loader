@@ -485,6 +485,7 @@ struct NekoAppCard: View {
 struct NekoSourcesHeader: View {
     @Binding var query: String
     @Binding var category: String
+    var showCategories = true
     let onAddWebsite: () -> Void
     private let categories = ["All", "Games", "Apps", "Emulators", "Utilities", "Updates"]
     var body: some View {
@@ -499,7 +500,8 @@ struct NekoSourcesHeader: View {
                 NekoPill(title: "JSON Source Connected", icon: "checkmark.circle.fill")
                 NekoGradientButton(title: "Manage Sources", icon: "list.bullet", action: onAddWebsite)
             }
-            NekoSearchField(query: $query, placeholder: "Search apps")
+            NekoSearchField(query: $query, placeholder: showCategories ? "Search apps" : "Search sources")
+            if showCategories {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(categories, id: \.self) { item in
@@ -515,6 +517,98 @@ struct NekoSourcesHeader: View {
                                 .overlay(Capsule().stroke(NekoTheme.cardStroke, lineWidth: 1))
                         }.buttonStyle(.plain)
                     }
+                }
+            }
+            }
+        }
+    }
+}
+
+/// One card per added source on the Sources home list (v1.7).
+/// Tapping opens that source's own page; apps are never mixed
+/// across sources in one grid.
+struct NekoSourceListCard: View {
+    let name: String
+    let subtitle: String
+    let iconURL: URL?
+    let statusText: String
+    let isError: Bool
+    let isLoading: Bool
+    let onOpen: () -> Void
+    let onRefresh: () -> Void
+    let onCopyURL: () -> Void
+    let onRemove: () -> Void
+    var body: some View {
+        HStack(spacing: 16) {
+            NekoRemoteIcon(url: iconURL)
+                .frame(width: 64, height: 64)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name).font(NekoTheme.dot(21)).foregroundStyle(NekoTheme.ink).lineLimit(1)
+                Text(subtitle).font(.footnote).foregroundStyle(NekoTheme.ink.opacity(0.55)).lineLimit(1)
+                HStack(spacing: 6) {
+                    if isLoading { ProgressView().scaleEffect(0.8) }
+                    Label(statusText, systemImage: isError ? "exclamationmark.triangle.fill" : "square.grid.2x2.fill")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(isError ? .orange : NekoTheme.violet)
+                        .lineLimit(2)
+                }
+            }
+            Spacer()
+            Image(systemName: "chevron.right")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(NekoTheme.ink.opacity(0.45))
+        }
+        .padding(18).nekoGlassCard(cornerRadius: 20)
+        .contentShape(Rectangle())
+        .onTapGesture { onOpen() }
+        .overlay(alignment: .topTrailing) {
+            Menu {
+                Button { onOpen() } label: { Label("Open Source", systemImage: "arrow.right.circle.fill") }
+                Button { onRefresh() } label: { Label("Refresh Source", systemImage: "arrow.clockwise") }
+                Button { onCopyURL() } label: { Label("Copy Source URL", systemImage: "link") }
+                Divider()
+                Button(role: .destructive) { onRemove() } label: { Label("Remove Source", systemImage: "trash.fill") }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 18, weight: .bold)).foregroundStyle(NekoTheme.ink)
+                    .frame(width: 40, height: 40)
+                    .background(Circle().fill(Color.white.opacity(0.85)))
+                    .overlay(Circle().stroke(NekoTheme.ink.opacity(0.25), lineWidth: 1))
+                    .contentShape(Circle())
+            }
+            .padding(8)
+            .accessibilityLabel("Source options for \(name)")
+        }
+        .contextMenu {
+            Button { onOpen() } label: { Label("Open Source", systemImage: "arrow.right.circle.fill") }
+            Button { onRefresh() } label: { Label("Refresh Source", systemImage: "arrow.clockwise") }
+            Button { onCopyURL() } label: { Label("Copy Source URL", systemImage: "link") }
+            Divider()
+            Button(role: .destructive) { onRemove() } label: { Label("Remove Source", systemImage: "trash.fill") }
+        }
+    }
+}
+
+/// Category chips shared by the per-source page.
+struct NekoCategoryChips: View {
+    @Binding var category: String
+    private let categories = ["All", "Games", "Apps", "Emulators", "Utilities", "Updates"]
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(categories, id: \.self) { item in
+                    let selected = category == item
+                    Button { category = item } label: {
+                        Text(item)
+                            .font(.subheadline.weight(selected ? .semibold : .regular))
+                            .foregroundStyle(selected ? .white : NekoTheme.ink)
+                            .padding(.horizontal, 16).padding(.vertical, 8)
+                            .background(Capsule().fill(selected
+                                ? AnyShapeStyle(NekoTheme.gradient)
+                                : AnyShapeStyle(Color.white.opacity(0.45))))
+                            .overlay(Capsule().stroke(NekoTheme.cardStroke, lineWidth: 1))
+                    }.buttonStyle(.plain)
                 }
             }
         }

@@ -417,38 +417,129 @@ patch(sources,
       "    @State private var isManagingSources = false",
       """    @State private var isManagingSources = false
     @State private var nekoCategory = "All"
-    @State private var showWebsiteToJSON = false""")
+    @State private var showWebsiteToJSON = false
+    @State private var nekoSelectedSourceURL: URL?
+    @State private var nekoShowSourceURLCopied = false""")
 regex_patch(sources,
     r"            Group \{.*?            \}\n            \.navigationTitle\(\"lc\.tabView\.sources\"\.loc\)\n            \.toolbar \{.*?\n            \}\n        \}",
     """            ScrollView {
                 VStack(spacing: 16) {
-                    NekoSourcesHeader(query: $searchContext.query, category: $nekoCategory) {
-                        isManagingSources = true
-                    }
-                    NekoWebsiteToJSONCard { showWebsiteToJSON = true }
-                    if viewModel.sources.isEmpty {
-                        VStack(spacing: 12) {
-                            Image(systemName: "link.badge.plus")
-                                .font(.system(size: 48)).foregroundStyle(NekoTheme.ink.opacity(0.45))
-                            Text("No sources yet. Tap Convert Website above and paste an IPA website (a bare domain like iosgods.com works) or a source URL; Neko Loader converts it into a native catalog. Manage Sources adds/removes source URLs directly.")
+                    if let selected = nekoSelectedSource {
+                        // Per-source page: ONLY this source's apps.
+                        HStack(spacing: 12) {
+                            Button {
+                                nekoSelectedSourceURL = nil
+                                searchContext.query = ""
+                                nekoCategory = "All"
+                            } label: {
+                                Label("Sources", systemImage: "chevron.left")
+                                    .font(.subheadline.weight(.semibold)).foregroundStyle(NekoTheme.ink)
+                                    .padding(.horizontal, 14).padding(.vertical, 10)
+                                    .background(Capsule().fill(Color.white.opacity(0.55)))
+                                    .overlay(Capsule().stroke(NekoTheme.cardStroke, lineWidth: 1))
+                            }.buttonStyle(.plain)
+                            Spacer()
+                            Button {
+                                Task { await viewModel.refreshSource(selected) }
+                            } label: {
+                                Label("Refresh", systemImage: "arrow.clockwise")
+                                    .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                                    .padding(.horizontal, 16).padding(.vertical, 10)
+                                    .background(Capsule().fill(NekoTheme.gradient))
+                            }.buttonStyle(.plain)
+                        }
+                        HStack(spacing: 16) {
+                            NekoRemoteIcon(url: selected.primaryIconURL)
+                                .frame(width: 72, height: 72)
+                                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(selected.displayName).font(NekoTheme.dot(28))
+                                    .foregroundStyle(NekoTheme.ink).lineLimit(2)
+                                Text(selected.url.host ?? selected.url.absoluteString)
+                                    .font(.subheadline).foregroundStyle(NekoTheme.ink.opacity(0.6)).lineLimit(1)
+                                Text(nekoSourceStatus(selected))
+                                    .font(.footnote.weight(.semibold)).foregroundStyle(NekoTheme.violet)
+                            }
+                            Spacer()
+                        }
+                        NekoSearchField(query: $searchContext.query, placeholder: "Search in \(selected.displayName)")
+                        NekoCategoryChips(category: $nekoCategory)
+                        if selected.isLoading && selected.source == nil {
+                            VStack(spacing: 12) {
+                                ProgressView()
+                                Text("Loading this source…").foregroundStyle(NekoTheme.ink.opacity(0.65))
+                            }.frame(maxWidth: .infinity).padding(.vertical, 50)
+                        } else if let sourceError = selected.error, selected.source == nil {
+                            VStack(spacing: 12) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 44)).foregroundStyle(.orange)
+                                Text(sourceError).foregroundStyle(NekoTheme.ink.opacity(0.75))
+                                    .multilineTextAlignment(.center)
+                                NekoGradientButton(title: "Retry", icon: "arrow.clockwise") {
+                                    Task { await viewModel.refreshSource(selected) }
+                                }
+                            }.frame(maxWidth: .infinity).padding(.vertical, 40)
+                        } else if nekoApps(for: selected).isEmpty {
+                            Text(searchContext.query.isEmpty && nekoCategory == "All"
+                                 ? "This source has no apps yet. Tap Refresh to reload it."
+                                 : "No apps in this source match your search.")
                                 .foregroundStyle(NekoTheme.ink.opacity(0.65))
                                 .multilineTextAlignment(.center)
+                                .frame(maxWidth: .infinity).padding(.vertical, 50)
+                        } else {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 16)], spacing: 16) {
+                                ForEach(nekoApps(for: selected), id: \\.id) { app in
+                                    NekoSourceCard(
+                                        app: app,
+                                        sourceName: selected.displayName,
+                                        isInstalled: sharedModel.apps.contains {
+                                            $0.bundleIdentifier == app.bundleIdentifier
+                                        }
+                                    ) { install(app: app) }
+                                }
+                            }
                         }
-                        .frame(maxWidth: .infinity).padding(.vertical, 50)
-                    } else if nekoCatalogApps.isEmpty {
-                        Text("No apps match your search.")
-                            .foregroundStyle(NekoTheme.ink.opacity(0.65))
-                            .frame(maxWidth: .infinity).padding(.vertical, 50)
                     } else {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 16)], spacing: 16) {
-                            ForEach(nekoCatalogApps, id: \\.app.id) { entry in
-                                NekoSourceCard(
-                                    app: entry.app,
-                                    sourceName: entry.sourceName,
-                                    isInstalled: sharedModel.apps.contains {
-                                        $0.bundleIdentifier == entry.app.bundleIdentifier
-                                    }
-                                ) { install(app: entry.app) }
+                        // Sources home: one card per source, no mixed grid.
+                        NekoSourcesHeader(query: $searchContext.query, category: $nekoCategory,
+                                          showCategories: false) {
+                            isManagingSources = true
+                        }
+                        NekoWebsiteToJSONCard { showWebsiteToJSON = true }
+                        if viewModel.sources.isEmpty {
+                            VStack(spacing: 12) {
+                                Image(systemName: "link.badge.plus")
+                                    .font(.system(size: 48)).foregroundStyle(NekoTheme.ink.opacity(0.45))
+                                Text("No sources yet. Tap Convert Website above and paste an IPA website (a bare domain like iosgods.com works) or a source URL; each converted site becomes its own source card here. Manage Sources adds/removes source URLs directly.")
+                                    .foregroundStyle(NekoTheme.ink.opacity(0.65))
+                                    .multilineTextAlignment(.center)
+                            }
+                            .frame(maxWidth: .infinity).padding(.vertical, 50)
+                        } else if nekoFilteredSources.isEmpty {
+                            Text("No sources match your search.")
+                                .foregroundStyle(NekoTheme.ink.opacity(0.65))
+                                .frame(maxWidth: .infinity).padding(.vertical, 50)
+                        } else {
+                            ForEach(nekoFilteredSources, id: \\.id) { item in
+                                NekoSourceListCard(
+                                    name: item.displayName,
+                                    subtitle: item.url.host ?? item.url.absoluteString,
+                                    iconURL: item.primaryIconURL,
+                                    statusText: nekoSourceStatus(item),
+                                    isError: item.error != nil && item.source == nil,
+                                    isLoading: item.isLoading,
+                                    onOpen: {
+                                        searchContext.query = ""
+                                        nekoCategory = "All"
+                                        nekoSelectedSourceURL = item.url
+                                    },
+                                    onRefresh: { Task { await viewModel.refreshSource(item) } },
+                                    onCopyURL: {
+                                        UIPasteboard.general.string = item.url.absoluteString
+                                        nekoShowSourceURLCopied = true
+                                    },
+                                    onRemove: { sourcePendingRemoval = item }
+                                )
                             }
                         }
                     }
@@ -457,36 +548,54 @@ regex_patch(sources,
             }
             .background(NekoGlassBackground())
             .navigationBarHidden(true)
+            .alert("Source URL copied", isPresented: $nekoShowSourceURLCopied) {
+                Button("OK", role: .cancel) {}
+            }
             .sheet(isPresented: $showWebsiteToJSON) {
                 NekoWebsiteToJSONSheet { rawValue in
                     await nekoConvertWebsite(rawValue)
                 }
             }
         }""")
-# Catalog flattening + category filter helper
+# Per-source pages (v1.7): Sources home lists source cards only;
+# tapping one shows ONLY that source's apps. No mixed all-sources grid.
 patch(sources,
       "    private var isFiltering: Bool {",
-      """    private var nekoCatalogApps: [(app: AltStoreSourceApp, sourceName: String)] {
-        var result: [(AltStoreSourceApp, String)] = []
-        for item in viewModel.sources {
-            for app in filteredApps(for: item) {
-                if nekoCategory != "All" {
-                    let haystack = [app.name, app.subtitle ?? "", app.description ?? "",
-                                    app.developerName ?? ""].joined(separator: " ").lowercased()
-                    let keywords: [String: [String]] = [
-                        "Games": ["game", "rpg", "racing", "shooter", "puzzle"],
-                        "Apps": ["app", "tool", "player", "browser", "chat"],
-                        "Emulators": ["emulator", "retro", "console"],
-                        "Utilities": ["utility", "tool", "manager", "cleaner"],
-                        "Updates": ["update", "new", "latest"]
-                    ]
-                    let words = keywords[nekoCategory] ?? []
-                    if !words.contains(where: { haystack.contains($0) }) { continue }
-                }
-                result.append((app, item.displayName))
-            }
+      """    private var nekoSelectedSource: AltStoreSourcesViewModel.SourceItem? {
+        guard let nekoSelectedSourceURL else { return nil }
+        return viewModel.sources.first(where: { $0.url == nekoSelectedSourceURL })
+    }
+
+    private var nekoFilteredSources: [AltStoreSourcesViewModel.SourceItem] {
+        let query = searchContext.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return viewModel.sources }
+        return viewModel.sources.filter {
+            $0.displayName.localizedCaseInsensitiveContains(query)
+                || $0.url.absoluteString.localizedCaseInsensitiveContains(query)
         }
-        return result
+    }
+
+    private func nekoSourceStatus(_ item: AltStoreSourcesViewModel.SourceItem) -> String {
+        if item.isLoading && item.source == nil { return "Loading…" }
+        if let error = item.error, item.source == nil { return error }
+        let count = item.source?.apps.count ?? 0
+        return count == 1 ? "1 app" : "\\(count) apps"
+    }
+
+    private func nekoApps(for item: AltStoreSourcesViewModel.SourceItem) -> [AltStoreSourceApp] {
+        filteredApps(for: item).filter { app in
+            guard nekoCategory != "All" else { return true }
+            let haystack = [app.name, app.subtitle ?? "", app.description ?? "",
+                            app.developerName ?? ""].joined(separator: " ").lowercased()
+            let keywords: [String: [String]] = [
+                "Games": ["game", "rpg", "racing", "shooter", "puzzle"],
+                "Apps": ["app", "tool", "player", "browser", "chat"],
+                "Emulators": ["emulator", "retro", "console"],
+                "Utilities": ["utility", "tool", "manager", "cleaner"],
+                "Updates": ["update", "new", "latest"]
+            ]
+            return (keywords[nekoCategory] ?? []).contains(where: { haystack.contains($0) })
+        }
     }
 
     private var isFiltering: Bool {""")
