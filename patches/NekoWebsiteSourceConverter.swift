@@ -1194,7 +1194,7 @@ final class NekoWebsiteSourceConverter {
     /// Verifies non-.ipa "download" endpoints found on a page. Called by the
     /// async conversion paths after parseHTMLPage (parse itself stays sync),
     /// with an explicit per-conversion HEAD budget.
-    func verifyDownloadEndpoints(_ endpoints: [(url: URL, anchorText: String)],
+    private func verifyDownloadEndpoints(_ endpoints: [(url: URL, anchorText: String)],
                                  pageMeta: NekoSourceMeta) async -> [NekoCandidateApp] {
         var verified: [NekoCandidateApp] = []
         for endpoint in endpoints.prefix(config.maxDownloadVerifications) {
