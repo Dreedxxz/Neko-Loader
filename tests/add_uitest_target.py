@@ -12,6 +12,7 @@ tests, and it is not present in the shipped IPA at all because the
 release workflow does not run this script.
 """
 import pathlib
+import re
 import shutil
 import sys
 
@@ -139,6 +140,33 @@ enum NekoUITestSeed {
 '''
     app_swift.write_text(text)
     print("injected UI test seed hook")
+
+# --- Simulator launch guard (CI only) ---
+# Run 50966017020 crash ips: EXC_CRASH/SIGABRT at launch, dyld
+# refusing Frameworks/ZSign.dylib ("not an allowed developer
+# library", code signature invalid) when SideStoreSupport is
+# dlopen'ed in the unsigned simulator build
+# (CODE_SIGNING_ALLOWED=NO). On device SideStore signs the app
+# and ZSign loads fine, so this is simulator/unsigned specific.
+# CI-only fix: skip the SideStoreSupport and TweakLoader dlopens
+# on the simulator so the UI tap-through can run. Guest launch
+# and signing stay UNTESTED in the simulator. Release builds
+# never run this script, so shipped behavior is unchanged.
+bootstrap = root / "LiveContainer/LCBootstrap.m"
+btext = bootstrap.read_text()
+if "NekoUITestSimulatorGuard" not in btext:
+    pattern = re.compile(
+        r'(?m)^([ \t]*)((?:void\* \w+ = )?dlopen\([^\n]*'
+        r'(?:SideStoreSupport|TweakLoader)'
+        r'[^\n]*\);)$')
+    btext, count = pattern.subn(
+        r'\1#if !TARGET_OS_SIMULATOR /* NekoUITestSimulatorGuard */'
+        r'\n\1\2\n\1#endif', btext)
+    if count == 0:
+        raise SystemExit("no SideStoreSupport/TweakLoader dlopen "
+                         "found in LCBootstrap.m to guard")
+    bootstrap.write_text(btext)
+    print(f"guarded {count} dlopen(s) for simulator in LCBootstrap.m")
 
 # --- pbxproj: add the UI test target ---
 pbx_path = root / "LiveContainer.xcodeproj/project.pbxproj"
